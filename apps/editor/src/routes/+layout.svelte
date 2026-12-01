@@ -5,6 +5,7 @@
     import { page } from '$app/state'
     import Graph from '$lib/docs/Graph.svelte'
     import QuickReference from '$lib/docs/QuickReference.svelte'
+    import type { Collaboration } from '$lib/editor/collaboration'
     import type { Editor } from '$lib/editor/editor'
     import { isShortcutModifier } from '$lib/editor/keys'
     import type { LineMessage } from '$lib/editor/lines'
@@ -41,6 +42,7 @@
     let container: HTMLElement
     let viewerContainer: HTMLElement
     let runtime: Runtime | undefined
+    let collaboration: Collaboration | undefined
     let editor: Editor | undefined = $state.raw()
     let viewer: Viewer | undefined = $state.raw()
     let locateError: ((error: unknown) => ReadonlyArray<Location>) | undefined
@@ -190,6 +192,7 @@
             saveCode(hinted)
             goto(codePath)
             playEditor(hinted)
+            collaboration?.evaluate()
         },
     }
 
@@ -219,6 +222,13 @@
     const evaluateEditor = (code: string) => {
         saveCode(code)
         playEditor(code)
+        collaboration?.evaluate()
+    }
+
+    const evaluateRemote = (code: string) => {
+        editor?.flash()
+        saveCode(code)
+        playEditor(code, true)
     }
 
     const shuffle = () => {
@@ -236,6 +246,7 @@
             const hinted = addRunHint(code)
             editor?.setCode(hinted, true)
             playEditor(hinted)
+            collaboration?.evaluate()
             return
         }
 
@@ -293,13 +304,17 @@
         let isMounted = true
         loadSettings()
         isPanelOpen = window.innerWidth > 800
+        const parameters = new URLSearchParams(window.location.search)
+        const room = parameters.get('room')?.trim() || undefined
+        const name = parameters.get('name')?.trim() || undefined
 
         Promise.all([
             import('@lovechild/strudel'),
             import('$lib/editor/editor'),
             import('$lib/editor/viewer'),
             import('@strudel/codemirror/slider.mjs'),
-        ]).then(([strudel, { createEditor }, { createViewer }, { slider, sliderWithID }]) => {
+            room ? import('$lib/editor/collaboration') : undefined,
+        ]).then(([strudel, { createEditor }, { createViewer }, { slider, sliderWithID }, collaborationModule]) => {
             if (!isMounted) {
                 return
             }
@@ -325,14 +340,29 @@
                 unmute()
             }
 
-            editor = createEditor({ parent: container, onEvaluate: evaluateEditor, onStop: player.stop, shouldFormat: () => settings.format === 'on' })
-            viewer = createViewer({ parent: viewerContainer, onEvaluate: () => editor?.evaluate(), onStop: player.stop })
-
             const savedCode = readSavedCode()
             const initialName = savedCode === undefined ? pickIndexExampleName() : undefined
             const initialExampleCode = initialName ? examples.get(initialName) ?? '' : ''
             const editorCode = savedCode ?? addRunHint(initialExampleCode)
             currentExampleName = initialName
+
+            if (room && collaborationModule) {
+                collaboration = collaborationModule.createCollaboration({ room, name, initialCode: editorCode, onEvaluate: evaluateRemote })
+            }
+
+            editor = createEditor({
+                parent: container,
+                onEvaluate: evaluateEditor,
+                onStop: player.stop,
+                shouldFormat: () => !collaboration && settings.format === 'on',
+                collaboration: collaboration?.extension,
+            })
+            viewer = createViewer({ parent: viewerContainer, onEvaluate: () => editor?.evaluate(), onStop: player.stop })
+
+            if (collaboration) {
+                return
+            }
+
             editor.setCode(editorCode)
 
             if (isCodePage) {
@@ -346,6 +376,7 @@
 
         return () => {
             isMounted = false
+            collaboration?.destroy()
             viewer?.destroy()
             editor?.destroy()
             runtime?.destroy()

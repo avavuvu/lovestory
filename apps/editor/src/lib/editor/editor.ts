@@ -2,7 +2,7 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
 import { bracketMatching } from '@codemirror/language'
-import { EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
+import { EditorState, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state'
 import { crosshairCursor, Decoration, drawSelection, dropCursor, EditorView, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view'
 import type { EvaluationResult } from '@lovechild/strudel'
 import { getWidgetID, previewNames } from '@lovechild/strudel/editor'
@@ -28,10 +28,12 @@ export interface EditorOptions {
     onStop: () => void
     shouldFormat?: () => boolean
     isReadOnly?: boolean
+    collaboration?: Extension
 }
 
 export interface Editor {
     evaluate: () => void
+    flash: () => void
     setCode: (code: string, isUndoable?: boolean) => void
     showEvaluation: (result: EvaluationResult) => void
     highlight: (time: number, haps: ReadonlyArray<Hap>) => void
@@ -99,7 +101,7 @@ const remeasureOnResize = ViewPlugin.define((view) => {
     return { destroy: () => observer.disconnect() }
 })
 
-export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => false, isReadOnly = false }: EditorOptions): Editor => {
+export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => false, isReadOnly = false, collaboration }: EditorOptions): Editor => {
     const evaluate = (view: EditorView) => {
         if (shouldFormat()) {
             formatView(view)
@@ -122,7 +124,7 @@ export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => 
         state: EditorState.create({
             extensions: [
                 highlightSpecialChars(),
-                history(),
+                collaboration ?? history(),
                 drawSelection({ cursorBlinkRate: 0 }),
                 dropCursor(),
                 rectangularSelection(),
@@ -134,7 +136,7 @@ export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => 
                     indentWithTab,
                     ...closeBracketsKeymap,
                     ...defaultKeymap,
-                    ...historyKeymap,
+                    ...(collaboration ? [] : historyKeymap),
                 ]),
                 highlightExtension,
                 flashField,
@@ -157,6 +159,7 @@ export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => 
 
     return {
         evaluate: () => evaluate(view),
+        flash: () => flash(view),
         setCode: (code, isUndoable = false) => view.dispatch({
             changes: { from: 0, to: view.state.doc.length, insert: code },
             annotations: isUndoable ? [] : [Transaction.addToHistory.of(false)],
