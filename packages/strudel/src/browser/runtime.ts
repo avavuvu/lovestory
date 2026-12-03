@@ -1,5 +1,5 @@
-import type { Graph } from '@lovechild/core'
-import { createRenderer, type CompiledGraph, type MediaElement } from '@lovechild/webgl'
+import type { Graph, MediaInput } from '@lovestory/core'
+import { createRenderer, type CompiledGraph, type MediaElement } from '@lovestory/webgl'
 import { Cyclist, Hap, setClockTime, setCpsFunc, setTime, silence, type Pattern } from '@strudel/core'
 import { cleanupDraw } from '@strudel/draw'
 import type { Widget } from '@strudel/transpiler'
@@ -22,6 +22,7 @@ interface Visual {
     reader: ValueReader
     previews: ReadonlyArray<HTMLElement>
     media: ReadonlyArray<MediaElement>
+    mediaInputs: ReadonlyArray<MediaInput>
     texts: ReadonlyArray<TextLayer>
 }
 
@@ -63,6 +64,7 @@ export const createRuntime = (canvas: HTMLCanvasElement, options: RuntimeOptions
     const media = createMediaCache(renderer, errors)
     let sound: Pattern = silence
     let visual: Visual | undefined
+    let pendingVisual: Visual | undefined
     let frame = 0
     let evaluationId = 0
     let isDestroyed = false
@@ -76,6 +78,13 @@ export const createRuntime = (canvas: HTMLCanvasElement, options: RuntimeOptions
         return scheduler.now() - delay * scheduler.cps
     }
 
+    const releaseUnusedMedia = () => {
+        media.releaseUnused([
+            ...(visual?.mediaInputs ?? []),
+            ...(pendingVisual?.mediaInputs ?? []),
+        ])
+    }
+
     const createTextLayers = (graph: Graph) => graph.media.flatMap((input) => {
         const element = media.get(input)
         return input.name === 'text' && element instanceof HTMLCanvasElement ? [createTextLayer(element, input.settings)] : []
@@ -86,8 +95,27 @@ export const createRuntime = (canvas: HTMLCanvasElement, options: RuntimeOptions
         reader: createValueReader(graph.uniforms, warnings),
         previews: shown.map((preview) => previews.getElement(preview.id)),
         media: graph.media.map(media.get),
+        mediaInputs: graph.media,
         texts: createTextLayers(graph),
     })
+
+    const promotePendingVisual = () => {
+        if (!pendingVisual) {
+            return
+        }
+
+        try {
+            if (renderer.isReady(pendingVisual.graph)) {
+                visual = pendingVisual
+                pendingVisual = undefined
+                releaseUnusedMedia()
+            }
+        } catch (error) {
+            errors.report(error)
+            pendingVisual = undefined
+            releaseUnusedMedia()
+        }
+    }
 
     const readHaps = (read: () => Array<Hap>) => errors.attempt(read, []).map(fillWhole)
 
@@ -102,15 +130,18 @@ export const createRuntime = (canvas: HTMLCanvasElement, options: RuntimeOptions
             return
         }
 
+        promotePendingVisual()
+
         const time = getVisualTime()
         const haps = sound.queryArc(time, time)
         const shown = visual
 
         if (shown) {
+            const { width, height } = renderer.syncSize()
             haps.push(...readHaps(() => shown.reader.updateValues(time)))
 
             for (const text of shown.texts) {
-                haps.push(...readHaps(() => text.update(time, canvas.width, canvas.height)))
+                haps.push(...readHaps(() => text.update(time, width, height)))
             }
 
             const inspection = errors.attempt(() => renderer.draw(shown.graph, shown.reader.values, time, scheduler.cps, shown.previews, shown.media), undefined)
@@ -143,8 +174,18 @@ export const createRuntime = (canvas: HTMLCanvasElement, options: RuntimeOptions
 
             cleanupDraw(true)
             errors.clear()
-            visual = graph && createVisual(graph, evaluation.imagePreviews, warnings)
-            media.releaseUnused(graph?.media ?? [])
+
+            pendingVisual = graph && createVisual(graph, evaluation.imagePreviews, warnings)
+
+            if (pendingVisual) {
+                promotePendingVisual()
+            } else {
+                visual = undefined
+                renderer.clear()
+                overlay.clear()
+            }
+
+            releaseUnusedMedia()
             sound = errors.guard(compiled)
             await scheduler.setPattern(sound)
 
@@ -152,13 +193,12 @@ export const createRuntime = (canvas: HTMLCanvasElement, options: RuntimeOptions
                 return undefined
             }
 
-            if (!visual) {
-                renderer.clear()
-                overlay.clear()
-            }
-
             if (!scheduler.started) {
                 await scheduler.start()
+
+                if (isDestroyed || currentId !== evaluationId) {
+                    return undefined
+                }
             }
 
             return {
@@ -174,8 +214,13 @@ export const createRuntime = (canvas: HTMLCanvasElement, options: RuntimeOptions
         mute: audio.mute,
         stop: () => {
             evaluationId += 1
+            pendingVisual = undefined
+            visual = undefined
             scheduler.stop()
             cleanupDraw(true)
+            media.releaseUnused([])
+            overlay.clear()
+            renderer.clear()
             options.onFrame(0, [])
         },
         setResolution: (scale) => renderer.setScale(scale),

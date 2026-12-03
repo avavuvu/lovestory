@@ -1,8 +1,8 @@
-import { camera, colorNames, combineNames, coordinateNames, definitions, Image, picture, previous, sourceFunctions, sourceNames, text, TextImage, video } from '@lovechild/core'
+import { camera, colorNames, combineNames, coordinateNames, definitions, Image, picture, previous, sourceFunctions, sourceNames, text, TextImage, video } from '@lovestory/core'
 import type { EntryParameter } from '../docs/reference'
 import { readSignatureTypes } from './types'
 
-export interface LovechildDoc {
+export interface LovestoryDoc {
     name: string
     category: string
     synonyms: ReadonlyArray<string>
@@ -56,7 +56,7 @@ const readWrapper = (callable: Callable) => {
 }
 
 const createDocs = (functions: ReadonlyArray<[string, Callable]>, findCategory: (name: string) => string, findPath: FindPath, findOwner: FindOwner = () => undefined) => {
-    const docs = new Map<string, LovechildDoc & { synonyms: Array<string> }>()
+    const docs = new Map<string, LovestoryDoc & { synonyms: Array<string> }>()
     const canonical = new Map<Callable, string>()
 
     functions.forEach(([name, callable]) => {
@@ -82,7 +82,7 @@ const createDocs = (functions: ReadonlyArray<[string, Callable]>, findCategory: 
     return Array.from(docs.values())
 }
 
-export const readLovechildDocs = (): ReadonlyArray<LovechildDoc> => {
+export const readLovestoryDocs = (): ReadonlyArray<LovestoryDoc> => {
     const findCategory = (name: string) => stepCategories.get(name) ?? 'other'
     const sources: Array<[string, Callable]> = [...Object.entries(sourceFunctions), ['previous', previous]]
     const media: Array<[string, Callable]> = [['camera', camera], ['video', video], ['picture', picture]]
@@ -92,7 +92,7 @@ export const readLovechildDocs = (): ReadonlyArray<LovechildDoc> => {
 
     const methods = createDocs(readMethods(Image.prototype), findCategory, (name) => ['Image', name], () => 'Image')
     const methodNames = new Set(methods.flatMap((doc) => [doc.name, ...doc.synonyms]))
-    const withoutMethodNames = (docs: ReadonlyArray<LovechildDoc>) => docs.map((doc) => ({ ...doc, synonyms: doc.synonyms.filter((name) => !methodNames.has(name)) }))
+    const withoutMethodNames = (docs: ReadonlyArray<LovestoryDoc>) => docs.map((doc) => ({ ...doc, synonyms: doc.synonyms.filter((name) => !methodNames.has(name)) }))
 
     return [
         ...withoutMethodNames(createDocs(sources, () => 'source', findExportPath)),

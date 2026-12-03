@@ -36,52 +36,80 @@ export const getChildren = (operation: Operation): ReadonlyArray<Operation> => {
     }
 }
 
-export const hasFreePrevious = (operation: Operation): boolean => {
-    if (operation.kind === 'previous') {
-        return operation.imageName === undefined
+const someInTree = (root: Operation, test: (operation: Operation) => boolean | undefined) => {
+    const visited = new Set<Operation>()
+
+    const search = (operation: Operation): boolean => {
+        if (visited.has(operation)) {
+            return false
+        }
+
+        visited.add(operation)
+        return test(operation) ?? getChildren(operation).some(search)
     }
 
-    if (operation.kind === 'feedback') {
+    return search(root)
+}
+
+export const hasFreePrevious = (operation: Operation) => someInTree(operation, (current) => {
+    if (current.kind === 'feedback') {
         return false
     }
 
-    return getChildren(operation).some(hasFreePrevious)
-}
+    return current.kind === 'previous' && current.imageName === undefined ? true : undefined
+})
 
 export const closeLoop = (image: Image) => {
     return hasFreePrevious(image.operation) ? new Image({ kind: 'feedback', input: image.operation }) : image
 }
 
-const usesPrevious = (operation: Operation): boolean => operation.kind === 'previous' || getChildren(operation).some(usesPrevious)
+const usesPrevious = (operation: Operation) => someInTree(operation, (current) => current.kind === 'previous' || undefined)
 
-const canShowImage = (operation: Operation, imagesByName: ReadonlyMap<string, Image>, visiting: ReadonlySet<string>): boolean => {
+const canShowImage = (operation: Operation, imagesByName: ReadonlyMap<string, Image>, visiting: ReadonlySet<string>, cache = new Map<Operation, boolean>()): boolean => {
+    const cached = cache.get(operation)
+
+    if (cached !== undefined) {
+        return cached
+    }
+
+    let result: boolean
+
     switch (operation.kind) {
         case 'source': {
-            return operation.name !== 'empty'
+            result = operation.name !== 'empty'
+            break
         }
         case 'media':
-        case 'text':
-        case 'color': {
-            return true
+        case 'text': {
+            result = true
+            break
         }
         case 'previous': {
             const named = operation.imageName === undefined || visiting.has(operation.imageName) ? undefined : imagesByName.get(operation.imageName)
-            return named !== undefined && canShowImage(named.operation, imagesByName, new Set([...visiting, operation.imageName ?? '']))
+            result = named !== undefined && canShowImage(named.operation, imagesByName, new Set([...visiting, operation.imageName ?? '']))
+            break
         }
         case 'combine': {
-            return canShowImage(operation.input, imagesByName, visiting) || canShowImage(operation.other, imagesByName, visiting)
+            result = canShowImage(operation.input, imagesByName, visiting, cache) || canShowImage(operation.other, imagesByName, visiting, cache)
+            break
         }
         case 'select': {
-            return operation.options.some((option) => canShowImage(option, imagesByName, visiting))
+            result = operation.options.some((option) => canShowImage(option, imagesByName, visiting, cache))
+            break
         }
+        case 'color':
         case 'coordinate':
         case 'swizzle':
         case 'feedback':
         case 'capture':
         case 'pixelate': {
-            return canShowImage(operation.input, imagesByName, visiting)
+            result = canShowImage(operation.input, imagesByName, visiting, cache)
+            break
         }
     }
+
+    cache.set(operation, result)
+    return result
 }
 
 export const isEmptyLoop = (image: Image, imagesByName: ReadonlyMap<string, Image>, name?: string) => {

@@ -37,7 +37,7 @@
         y: (Math.min(...nodes.map((node) => node.y)) + Math.max(...nodes.map((node) => node.y))) / 2,
     })
 
-    const findFocus = (nodes: ReadonlyArray<GraphNode>) => nodes.find((node) => node.href === focusHref) ?? findCentre(nodes.filter((node) => node.namespace === 'lovechild'))
+    const findFocus = (nodes: ReadonlyArray<GraphNode>) => nodes.find((node) => node.href === focusHref) ?? findCentre(nodes.filter((node) => node.namespace === 'lovestory'))
 
     const createView = (point: { x: number, y: number }, scale: number) => zoomIdentity
         .translate(svg.clientWidth / 2 - scale * point.x, svg.clientHeight / 2 - scale * point.y)

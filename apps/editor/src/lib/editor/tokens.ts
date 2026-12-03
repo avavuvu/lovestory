@@ -1,7 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState, Range } from '@codemirror/state'
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view'
-import type { Medium } from '@lovechild/strudel/editor'
+import type { Medium } from '@lovestory/strudel/editor'
 import type { SyntaxNode } from '@lezer/common'
 import { readMediums } from './mediums'
 import { createSyntaxField } from './syntax'

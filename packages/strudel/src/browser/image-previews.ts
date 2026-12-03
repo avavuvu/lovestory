@@ -18,7 +18,17 @@ export const createImagePreviews = () => {
 
     const getElement = (id: string) => getOrCreate(elements, id, createImageElement)
 
-    const show = (imagePreviews: ReadonlyArray<ImagePreview>): ReadonlyArray<PreviewElement> => imagePreviews.map(({ id }) => ({ id, element: getElement(id) }))
+    const show = (imagePreviews: ReadonlyArray<ImagePreview>): ReadonlyArray<PreviewElement> => {
+        const active = new Set(imagePreviews.map((preview) => preview.id))
+
+        for (const id of elements.keys()) {
+            if (!active.has(id)) {
+                elements.delete(id)
+            }
+        }
+
+        return imagePreviews.map(({ id }) => ({ id, element: getElement(id) }))
+    }
 
     return { getElement, show }
 }

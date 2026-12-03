@@ -17,7 +17,7 @@ const hasFloatColor = (gl: WebGL2RenderingContext) => {
     return isSupported
 }
 
-const allocateTexture = (gl: WebGL2RenderingContext, texture: WebGLTexture, width: number, height: number, isFloat: boolean, isNearest: boolean) => {
+const allocateTexture = (gl: WebGL2RenderingContext, texture: WebGLTexture, width: number, height: number, isFloat: boolean) => {
     gl.bindTexture(gl.TEXTURE_2D, texture)
 
     if (isFloat) {
@@ -25,21 +25,17 @@ const allocateTexture = (gl: WebGL2RenderingContext, texture: WebGLTexture, widt
     } else {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
     }
-
-    if (!isNearest) {
-        gl.generateMipmap(gl.TEXTURE_2D)
-    }
 }
 
 const createTexture = (gl: WebGL2RenderingContext, width: number, height: number, isFloat: boolean, isNearest: boolean) => {
     const texture = gl.createTexture()!
 
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isNearest ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isNearest ? gl.NEAREST : gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, isNearest ? gl.NEAREST : gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, isNearest ? gl.CLAMP_TO_EDGE : gl.REPEAT)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, isNearest ? gl.CLAMP_TO_EDGE : gl.REPEAT)
-    allocateTexture(gl, texture, width, height, isFloat, isNearest)
+    allocateTexture(gl, texture, width, height, isFloat)
 
     return texture
 }
@@ -60,6 +56,16 @@ const isFramebufferComplete = (gl: WebGL2RenderingContext, framebuffer: WebGLFra
     return isComplete
 }
 
+export const clearFeedbackBuffer = (gl: WebGL2RenderingContext, buffer: FeedbackBuffer) => {
+    for (const framebuffer of buffer.framebuffers) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+        gl.clearColor(0, 0, 0, 0)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+}
+
 export const createFeedbackBuffer = (gl: WebGL2RenderingContext, width: number, height: number, isNearest = false): FeedbackBuffer => {
     const isFloat = !isNearest && hasFloatColor(gl)
     const textures = [createTexture(gl, width, height, isFloat, isNearest), createTexture(gl, width, height, isFloat, isNearest)]
@@ -69,7 +75,7 @@ export const createFeedbackBuffer = (gl: WebGL2RenderingContext, width: number, 
         floatSupport.set(gl, false)
 
         for (const texture of textures) {
-            allocateTexture(gl, texture, width, height, false, isNearest)
+            allocateTexture(gl, texture, width, height, false)
         }
     }
 
@@ -77,16 +83,11 @@ export const createFeedbackBuffer = (gl: WebGL2RenderingContext, width: number, 
     return { textures, framebuffers }
 }
 
-export const updateMipmaps = (gl: WebGL2RenderingContext, buffer: FeedbackBuffer, index: number) => {
-    gl.bindTexture(gl.TEXTURE_2D, buffer.textures[index])
-    gl.generateMipmap(gl.TEXTURE_2D)
-}
-
 export const resizeFeedbackBuffer = (gl: WebGL2RenderingContext, buffer: FeedbackBuffer, width: number, height: number, isNearest = false) => {
     const isFloat = !isNearest && hasFloatColor(gl)
 
     for (const texture of buffer.textures) {
-        allocateTexture(gl, texture, width, height, isFloat, isNearest)
+        allocateTexture(gl, texture, width, height, isFloat)
     }
 }
 

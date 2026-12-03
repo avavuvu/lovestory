@@ -51,7 +51,7 @@
         {@html entry.description}
 
         <div class="examples">
-            {#each entry.examples as example, index (index)}
+            {#each entry.examples as example, index (`${entry.href}:${index}`)}
                 {#if isPlayable}
                     <Try code={example} />
                 {:else}

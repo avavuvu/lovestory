@@ -86,7 +86,7 @@ const callNames = function (this: { Parser: Parser }) {
 }
 
 const highlighter = (code: string, language: string | null | undefined) => {
-    if (language === 'lovechild') {
+    if (language === 'lovestory') {
         return `<Try code={${JSON.stringify(code)}} />`
     }
 

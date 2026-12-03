@@ -67,7 +67,7 @@ const createLookups = (entries: ReadonlyArray<Entry>) => {
 
 const createFinder = (entries: ReadonlyArray<Entry>, isLoose: boolean) => {
     const lookups = {
-        lovechild: createLookups(entries.filter((entry) => entry.namespace === 'lovechild')),
+        lovestory: createLookups(entries.filter((entry) => entry.namespace === 'lovestory')),
         strudel: createLookups(entries.filter((entry) => entry.namespace === 'strudel')),
     }
 
@@ -81,7 +81,7 @@ const createFinder = (entries: ReadonlyArray<Entry>, isLoose: boolean) => {
             return lookups.strudel.exact.get(unprefixed) ?? lookups.strudel.lowerCase.get(unprefixed.toLowerCase())
         }
 
-        const order = namespace === 'strudel' ? [lookups.strudel, lookups.lovechild] : [lookups.lovechild, lookups.strudel]
+        const order = namespace === 'strudel' ? [lookups.strudel, lookups.lovestory] : [lookups.lovestory, lookups.strudel]
         const found = order.map((lookup) => lookup.exact.get(name)).find(Boolean) ?? order.map((lookup) => lookup.lowerCase.get(name.toLowerCase())).find(Boolean)
 
         if (found || isCall || !isLoose) {

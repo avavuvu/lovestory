@@ -5,12 +5,18 @@ import { helpers, type Helper } from './helpers'
 
 export const baseCoordinate = 'coordinate'
 
+const getIndex = <Key>(indexes: Map<Key, number>, key: Key) => {
+    const index = indexes.get(key) ?? indexes.size
+    indexes.set(key, index)
+    return index
+}
+
 export const createShader = () => {
     const functions = new Set<OperationName>()
     const usedHelpers = new Set<Helper>()
-    const uniforms = new Set<string>()
+    const uniformIndexes = new Map<number, number>()
     const inputs = new Map<string, BufferInput>()
-    const media = new Set<number>()
+    const mediaIndexes = new Map<number, number>()
     const statements: Array<string> = []
 
     const addStatement = (statement: string) => {
@@ -31,10 +37,7 @@ export const createShader = () => {
         return name
     }
 
-    const useUniform = (name: string) => {
-        uniforms.add(name)
-        return name
-    }
+    const useUniform = (graphIndex: number) => 'parameter' + getIndex(uniformIndexes, graphIndex)
 
     const useHelper = (helper: Helper) => {
         usedHelpers.add(helper)
@@ -48,36 +51,44 @@ export const createShader = () => {
         }
     }
 
+    const bindInput = (buffer: number, frame: Frame) => {
+        const key = `${buffer}:${frame}`
+        const input = inputs.get(key) ?? { name: 'buffer' + inputs.size, buffer, frame }
+        inputs.set(key, input)
+        return input.name
+    }
+
+    const bindMedia = (graphIndex: number) => getIndex(mediaIndexes, graphIndex)
+
     const sampleBuffer = (buffer: number, frame: Frame, coordinate: string) => {
-        const name = `buffer${buffer}${frame === 'current' ? 'Current' : 'Previous'}`
-        inputs.set(name, { name, buffer, frame })
+        const name = bindInput(buffer, frame)
         usedHelpers.add('sampleFeedback')
         return declareVariable('vec4', `sampleFeedback(${name}, bufferResolution, ${coordinate})`)
     }
 
     const samplePixels = (buffer: number, coordinate: string) => {
-        const name = `buffer${buffer}Current`
-        inputs.set(name, { name, buffer, frame: 'current' })
+        const name = bindInput(buffer, 'current')
         usedHelpers.add('sampleTexture')
         return declareVariable('vec4', `sampleTexture(${name}, areaSize, ${coordinate})`)
     }
 
     const sampleText = (index: number, coordinate: string) => {
-        media.add(index)
+        const localIndex = bindMedia(index)
         usedHelpers.add('sampleText')
-        const glyph = declareVariable('vec4', `sampleText(media${index}, media${index}Size, ${coordinate}, 1.0)`)
-        const outline = declareVariable('vec4', `sampleText(media${index}, media${index}Size, ${coordinate}, 0.0)`)
+        const glyph = declareVariable('vec4', `sampleText(media${localIndex}, media${localIndex}Size, ${coordinate}, 1.0)`)
+        const outline = declareVariable('vec4', `sampleText(media${localIndex}, media${localIndex}Size, ${coordinate}, 0.0)`)
         return { glyph, outline }
     }
 
     const sampleMedia = (index: number, coordinate: string) => {
-        media.add(index)
+        const localIndex = bindMedia(index)
         usedHelpers.add('sampleTexture')
-        return declareVariable('vec4', `sampleTexture(media${index}, media${index}Size, ${coordinate})`)
+        return declareVariable('vec4', `sampleTexture(media${localIndex}, media${localIndex}Size, ${coordinate})`)
     }
 
     const buildPass = (output: string, target: Target): Pass => {
-        const mediaIndexes = Array.from(media)
+        const uniforms = Array.from(uniformIndexes.keys())
+        const media = Array.from(mediaIndexes.keys())
         const sanitized = `mix(mix(${output}, vec4(0.0), isnan(${output})), vec4(0.0), isinf(${output}))`
 
         const sections = [
@@ -94,9 +105,9 @@ export const createShader = () => {
                 'uniform float cps;',
                 'uniform float isFirstFrame;',
                 'uniform vec2 bufferResolution;',
-                ...Array.from(uniforms, (name) => `uniform float ${name};`),
-                ...Array.from(inputs.keys(), (name) => `uniform sampler2D ${name};`),
-                ...mediaIndexes.flatMap((index) => [`uniform sampler2D media${index};`, `uniform vec2 media${index}Size;`]),
+                ...uniforms.map((_, index) => `uniform float parameter${index};`),
+                ...Array.from(inputs.values(), (input) => `uniform sampler2D ${input.name};`),
+                ...media.flatMap((_, index) => [`uniform sampler2D media${index};`, `uniform vec2 media${index}Size;`]),
                 'out vec4 fragmentColor;',
             ],
             ...Array.from(usedHelpers, (helper) => [helpers[helper].trim()]),
@@ -113,7 +124,7 @@ export const createShader = () => {
 
         const source = sections.map((lines) => lines.join('\n')).join('\n\n')
 
-        return { source, target, inputs: Array.from(inputs.values()), media: mediaIndexes }
+        return { source, target, uniforms, inputs: Array.from(inputs.values()), media }
     }
 
     return { addStatement, declareVariable, declareResult, useUniform, useHelper, useFunction, sampleBuffer, samplePixels, sampleMedia, sampleText, buildPass }

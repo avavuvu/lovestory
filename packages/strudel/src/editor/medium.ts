@@ -1,4 +1,4 @@
-import { isTextStyle } from '@lovechild/core'
+import { isTextStyle } from '@lovestory/core'
 import * as strudel from '@strudel/core'
 import { isImageFunction } from '../language/images'
 import { patternFunctions } from '../language/patterns'

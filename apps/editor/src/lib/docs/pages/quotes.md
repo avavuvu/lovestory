@@ -15,7 +15,7 @@ Some functions, such as [[samples()]] will not work if you try using double quot
 
 The backtick ( `` ` ``) is also converted into a pattern, and has the added benefit of being able to spread across multiple lines.
 
-```lovechild
+```lovestory
 setcpm(140/4)
 
 $: s(`

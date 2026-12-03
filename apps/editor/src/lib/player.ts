@@ -1,4 +1,4 @@
-import type { EvaluationResult, Location, Warning } from '@lovechild/strudel'
+import type { EvaluationResult, Location, Warning } from '@lovestory/strudel'
 import type { Hap } from '@strudel/core'
 import { getContext, setContext } from 'svelte'
 

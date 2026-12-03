@@ -4,7 +4,7 @@
     import { getExamplePlayer } from '../../player'
     import { getDocsContext } from '../context'
 
-    let { code, language = 'lovechild' }: { code: string, language?: 'lovechild' | 'hydra' } = $props()
+    let { code, language = 'lovestory' }: { code: string, language?: 'lovestory' | 'hydra' } = $props()
 
     // svelte-ignore state_referenced_locally
     const isHydra = language === 'hydra'
@@ -17,6 +17,7 @@
 
     let container: HTMLElement | undefined = $state.raw()
     let editor: Editor | undefined = $state.raw()
+    let lastCode = ''
 
     const play = async (current: string) => {
         const result = await player.play({ id, code: current, onFrame: (time, haps) => editor?.highlight(time, haps) })
@@ -40,6 +41,13 @@
         play(code)
     }
 
+    $effect(() => {
+        if (editor && code !== lastCode) {
+            lastCode = code
+            editor.setCode(code)
+        }
+    })
+
     onMount(() => {
         if (!isPlayable) {
             return
@@ -52,13 +60,21 @@
                 return
             }
 
-            editor = createEditor({ parent: container, onEvaluate: isHydra ? () => {} : play, onStop: player.stop, isReadOnly: isHydra })
-            editor.setCode(code)
+            const created = createEditor({ parent: container, onEvaluate: isHydra ? () => {} : play, onStop: player.stop, isReadOnly: isHydra })
+            lastCode = code
+            created.setCode(code)
+            editor = created
         })
 
         return () => {
             isMounted = false
+
+            if (player.playing === id) {
+                player.stop()
+            }
+
             editor?.destroy()
+            editor = undefined
         }
     })
 </script>

@@ -1,4 +1,4 @@
-import { camera, picture, sourceFunctions, text, video } from '@lovechild/core'
+import { camera, picture, sourceFunctions, text, video } from '@lovestory/core'
 import { isPattern, type Pattern } from '@strudel/core'
 import { checkFunctions } from '../evaluation/warnings'
 

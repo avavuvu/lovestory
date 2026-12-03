@@ -21,22 +21,38 @@ const readDefaultValue = (definition: Definition | undefined, index: number, enc
     return typeof fallback === 'number' ? fallback : encode(fallback)
 }
 
-const findScope = (operation: Operation, target: Operation, scope: Feedback | undefined): Feedback | undefined => {
-    if (operation === target) {
-        return scope
-    }
+const findScope = (root: Operation, target: Operation): Feedback | undefined => {
+    const visited = new Map<Operation, Set<Feedback | undefined>>()
 
-    const childScope = operation.kind === 'feedback' ? operation : scope
-
-    for (const child of getChildren(operation)) {
-        const found = findScope(child, target, childScope)
-
-        if (found !== undefined) {
-            return found
+    const search = (operation: Operation, scope: Feedback | undefined): Feedback | undefined => {
+        if (operation === target) {
+            return scope
         }
+
+        let scopes = visited.get(operation)
+
+        if (scopes === undefined) {
+            scopes = new Set()
+            visited.set(operation, scopes)
+        } else if (scopes.has(scope)) {
+            return undefined
+        }
+
+        scopes.add(scope)
+        const childScope = operation.kind === 'feedback' ? operation : scope
+
+        for (const child of getChildren(operation)) {
+            const found = search(child, childScope)
+
+            if (found !== undefined) {
+                return found
+            }
+        }
+
+        return undefined
     }
 
-    return undefined
+    return search(root, undefined)
 }
 
 const findReadNames = (roots: ReadonlyArray<Operation>, imagesByName: ReadonlyMap<string, Image>) => {
@@ -66,11 +82,13 @@ const findReadNames = (roots: ReadonlyArray<Operation>, imagesByName: ReadonlyMa
     return names
 }
 
-export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray<Image>, imagesByName: ReadonlyMap<string, Image>): Graph => {
+export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray<Image>, imagesByName: ReadonlyMap<string, Image>, loopNames: ReadonlyMap<Operation, string> = new Map()): Graph => {
     const uniforms: Array<Uniform> = []
-    const uniformNames = new Map<Operation, ReadonlyArray<Declared>>()
+    const uniformIndexes = new Map<Operation, ReadonlyArray<Declared>>()
     const buffers = new Map<Feedback | Capture | Pixelate, number>()
     const bufferDescriptions: Array<BufferDescription> = []
+    const feedbackNames = new Map<Operation, string>(loopNames)
+    const keyCounts = new Map<string, number>()
     const namedLoops = new Map<string, Feedback>()
     const media: Array<MediaInput> = []
     const mediaIndexes = new Map<string, number>()
@@ -80,22 +98,35 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
     let isCollectingScreen = false
     const roots = [screen, ...previews].filter((image) => image !== undefined).map((image) => image.operation)
 
+    for (const [name, image] of imagesByName) {
+        if (image.operation.kind === 'feedback') {
+            feedbackNames.set(image.operation, name)
+        }
+    }
+
     const loopInputs = new Map(Array.from(findReadNames(roots, imagesByName)).flatMap((name): Array<[Operation, string]> => {
         const named = imagesByName.get(name)
         return named && named.operation.kind !== 'feedback' ? [[named.operation, name]] : []
     }))
 
+    const createKey = (prefix: string) => {
+        const count = keyCounts.get(prefix) ?? 0
+        keyCounts.set(prefix, count + 1)
+        return `${prefix}:${count}`
+    }
+
     const getTextKey = (operation: Text) => {
-        const existing = textKeys.get(operation)
-
-        if (existing !== undefined) {
-            return existing
-        }
-
-        const key = 'text:' + textKeys.size
+        const key = textKeys.get(operation) ?? createKey('text')
         textKeys.set(operation, key)
         return key
     }
+
+    const getFeedbackKey = (feedback: Feedback) => {
+        const name = feedbackNames.get(feedback)
+        return name === undefined ? createKey('feedback') : `feedback:${name}`
+    }
+
+    const getCaptureKey = (scope: Feedback | undefined) => createKey(`capture:${scope === undefined ? 'screen' : (feedbackNames.get(scope) ?? 'anonymous')}`)
 
     const addPass = (root: Operation, owner: Feedback | undefined, target: Target) => {
         passes.push(generatePass(root, owner, target, resources))
@@ -109,7 +140,7 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
 
     const resources: Resources = {
         declareUniforms: (step) => {
-            const existing = uniformNames.get(step)
+            const existing = uniformIndexes.get(step)
 
             if (existing) {
                 return existing
@@ -127,18 +158,18 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
                     throw new Error(`${step.kind === 'select' ? 'select' : step.name} was given a function, add ()`)
                 }
 
-                const name = `parameter${uniforms.length}`
+                const uniformIndex = uniforms.length
                 const defaultValue = readDefaultValue(definition, index, encode)
                 const channel = definition?.hasColorChannels ? { colorChannel: index } : {}
                 const onset = definition?.isOnset ? { isOnset: true } : {}
-                uniforms.push({ name, value, defaultValue, encode, ...channel, ...onset })
-                return name
+                uniforms.push({ name: `parameter${uniformIndex}`, value, defaultValue, encode, ...channel, ...onset })
+                return uniformIndex
             }
 
-            const names = step.parameters.map((argument, index) => isComponents(argument) ? argument.map(declareComponent) : declareComponent(argument, index))
+            const declared = step.parameters.map((argument, index) => isComponents(argument) ? argument.map(declareComponent) : declareComponent(argument, index))
 
-            uniformNames.set(step, names)
-            return names
+            uniformIndexes.set(step, declared)
+            return declared
         },
         getMedia: (operation: Media | Text) => {
             const key = operation.kind === 'text' ? getTextKey(operation) : operation.name + ':' + operation.source
@@ -162,7 +193,7 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
 
             const index = buffers.size
             buffers.set(feedback, index)
-            bufferDescriptions.push({})
+            bufferDescriptions.push({ key: getFeedbackKey(feedback) })
             addPass(feedback.input, feedback, { kind: 'buffer', index })
             return index
         },
@@ -175,7 +206,7 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
 
             const index = buffers.size
             buffers.set(capture, index)
-            bufferDescriptions.push({})
+            bufferDescriptions.push({ key: getCaptureKey(scope) })
             addPass(capture, scope, { kind: 'buffer', index })
             return index
         },
@@ -193,8 +224,9 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
             const index = buffers.size
             const widthUniform = declareScalarUniform(pixelate.width, 8)
             const heightUniform = declareScalarUniform(pixelate.height, 8)
+            const key = createKey('pixelate')
             buffers.set(pixelate, index)
-            bufferDescriptions.push({ size: { widthUniform, heightUniform }, isNearest: true })
+            bufferDescriptions.push({ key, size: { widthUniform, heightUniform }, isNearest: true })
 
             if (isCollectingScreen && pixelate.isInspected) {
                 inspection = { buffer: index, hasAlpha: pixelate.hasAlpha }
@@ -217,6 +249,7 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
             }
 
             const loop: Feedback = named.operation.kind === 'feedback' ? named.operation : { kind: 'feedback', input: named.operation }
+            feedbackNames.set(loop, name)
             namedLoops.set(name, loop)
             return loop
         },
@@ -232,7 +265,7 @@ export const generateGraph = (screen: Image | undefined, previews: ReadonlyArray
         }
 
         for (const root of roots) {
-            const scope = findScope(root, operation, undefined)
+            const scope = findScope(root, operation)
 
             if (scope !== undefined) {
                 return scope

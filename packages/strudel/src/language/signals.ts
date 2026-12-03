@@ -10,7 +10,7 @@ const findGaps = (span: TimeSpan, events: ReadonlyArray<Hap>): Array<Hap<number>
         return [new Hap(undefined, span, 0, {})]
     }
 
-    const sorted = [...events].sort((first, second) => first.part.begin.lt(second.part.begin) ? -1 : 1)
+    const sorted = [...events].sort((a, b) => a.part.begin.lt(b.part.begin) ? -1 : a.part.begin.gt(b.part.begin) ? 1 : 0)
     const gaps: Array<Hap<number>> = []
     let cursor = span.begin
 
@@ -42,9 +42,15 @@ const markHits = (pattern: Pattern) => new Pattern<number>((state) => {
 
 const fadeAfterOnsets = (length: number, pattern: Pattern) => signal((time) => {
     const now = Number(time)
-    const onsets = [...pattern.queryArc(now - length, now), ...pattern.queryArc(now, now)]
+
+    if (now < 0) {
+        return 0
+    }
+
+    const start = Math.max(0, now - length)
+    const onsets = [...pattern.queryArc(start, now), ...pattern.queryArc(now, now)]
         .flatMap((hap) => hap.whole === undefined ? [] : [Number(hap.whole.begin)])
-        .filter((onset) => onset <= now && onset >= now - length)
+        .filter((onset) => onset <= now && onset >= start)
 
     if (onsets.length === 0) {
         return 0
@@ -70,9 +76,19 @@ const searchCycles = 8
 const glideDepth = 8
 
 const findLastEvent = (pattern: Pattern, time: number, isInclusive: boolean) => {
+    if (time < 0) {
+        return undefined
+    }
+
     for (let cycle = 0; cycle < searchCycles; cycle += 1) {
         const end = time - cycle
-        const found = cycle === 0 ? [...pattern.queryArc(end - 1, end), ...pattern.queryArc(end, end)] : pattern.queryArc(end - 1, end)
+
+        if (end < 0 || (end === 0 && !isInclusive)) {
+            break
+        }
+
+        const start = Math.max(0, end - 1)
+        const found = cycle === 0 ? [...pattern.queryArc(start, end), ...pattern.queryArc(end, end)] : pattern.queryArc(start, end)
         let latest: Hap | undefined
 
         for (const hap of found) {
@@ -83,13 +99,17 @@ const findLastEvent = (pattern: Pattern, time: number, isInclusive: boolean) => 
             const onset = Number(hap.whole.begin)
             const isBefore = isInclusive ? onset <= time : onset < time
 
-            if (isBefore && (latest === undefined || onset > Number(latest.whole?.begin))) {
+            if (onset >= 0 && isBefore && (latest === undefined || onset > Number(latest.whole?.begin))) {
                 latest = hap
             }
         }
 
         if (latest) {
             return latest
+        }
+
+        if (start === 0) {
+            break
         }
     }
 

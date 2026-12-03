@@ -1,6 +1,6 @@
-import { generateGraph, isImage, type Graph } from '@lovechild/core'
+import { generateGraph, isImage, type Graph, type Image } from '@lovestory/core'
 import * as strudel from '@strudel/core'
-import { isPattern, silence, stack, type Pattern } from '@strudel/core'
+import { isPattern, silence, type Pattern } from '@strudel/core'
 import * as mini from '@strudel/mini'
 import * as tonal from '@strudel/tonal'
 import { evaluateCode, type EvaluatedScene } from './evaluate'
@@ -69,22 +69,6 @@ const layerImages = (onStage: ReadonlyArray<ImageOrPattern>) => {
     return images.length > 0 ? images.reduce((layered, next) => layered.layer(next)) : undefined
 }
 
-const buildSound = ({ onStage, allTransforms, eachTransforms }: EvaluatedScene) => {
-    const sounds = onStage.filter(isPattern)
-    const transformed = eachTransforms.reduce<ReadonlyArray<Pattern>>(
-        (patterns, transform) => patterns.map((pattern) => {
-            const next = transform(pattern)
-            return isPattern(next) ? next : silence
-        }),
-        sounds,
-    )
-    const stacked = transformed.length > 0 ? stack(...transformed) : silence
-    return allTransforms.reduce<Pattern>((pattern, transform) => {
-        const next = transform(pattern)
-        return isPattern(next) ? next : silence
-    }, stacked)
-}
-
 const createGraph = ({ onStage, imagePreviews, imagesAndPatternsByName }: EvaluatedScene) => {
     const image = layerImages(onStage)
 
@@ -92,14 +76,17 @@ const createGraph = ({ onStage, imagePreviews, imagesAndPatternsByName }: Evalua
         return undefined
     }
 
-    return generateGraph(image, imagePreviews.map((preview) => preview.image), getImagesByName(imagesAndPatternsByName))
+    const imagesByName = getImagesByName(imagesAndPatternsByName)
+    const named = new Set(imagesByName.values())
+    const anonymous = onStage.filter((item): item is Image => isImage(item) && !named.has(item))
+    const loopNames = new Map(anonymous.map((item, index) => [item.operation, `$:${index}`]))
+    return generateGraph(image, imagePreviews.map((preview) => preview.image), imagesByName, loopNames)
 }
 
 export const compileCode = async (code: string, options: CompileOptions): Promise<Compiled> => {
     let pendingCps: number | undefined
     const evaluation = await evaluateCode(code, createScope({ ...options, setCps: (cps) => { pendingCps = cps } }), options.inputs)
     const warnings = createWarningList(evaluation.sketch, options.onWarning)
-    const sound = buildSound(evaluation)
     const graph = createGraph(evaluation)
 
     if (pendingCps !== undefined) {
@@ -113,7 +100,7 @@ export const compileCode = async (code: string, options: CompileOptions): Promis
     return {
         evaluation,
         graph,
-        sound,
+        sound: evaluation.sound,
         warnings,
     }
 }

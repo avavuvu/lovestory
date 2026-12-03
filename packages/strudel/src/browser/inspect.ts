@@ -1,4 +1,4 @@
-import type { PixelInspection } from '@lovechild/webgl'
+import type { PixelInspection } from '@lovestory/webgl'
 
 export interface PixelOverlay {
     draw: (inspection: PixelInspection | undefined) => void
@@ -9,6 +9,20 @@ export interface PixelOverlay {
 const minimumFontSize = 9
 const maximumFontSize = 64
 const lineHeightScale = 1.25
+
+const areBytesEqual = (first: Uint8Array, second: Uint8Array) => {
+    if (first.length !== second.length) {
+        return false
+    }
+
+    for (let index = 0; index < first.length; index++) {
+        if (first[index] !== second[index]) {
+            return false
+        }
+    }
+
+    return true
+}
 
 export const createPixelOverlay = (canvas: HTMLCanvasElement): PixelOverlay => {
     const overlay = document.createElement('canvas')
@@ -22,8 +36,12 @@ export const createPixelOverlay = (canvas: HTMLCanvasElement): PixelOverlay => {
 
     const context = overlay.getContext('2d')
     let hasContent = false
+    let lastInspection: PixelInspection | undefined
+    let lastKey = ''
 
     const clear = () => {
+        lastInspection = undefined
+
         if (!hasContent || !context) {
             return
         }
@@ -34,16 +52,25 @@ export const createPixelOverlay = (canvas: HTMLCanvasElement): PixelOverlay => {
     }
 
     const draw = (inspection: PixelInspection | undefined) => {
-        if (!inspection || !context) {
-            clear()
+        if (inspection === lastInspection) {
             return
         }
 
         const width = canvas.clientWidth
         const height = canvas.clientHeight
 
-        if (width <= 0 || height <= 0) {
+        if (!inspection || !context || width <= 0 || height <= 0) {
             clear()
+            return
+        }
+
+        const ratio = window.devicePixelRatio || 1
+        const key = [width, height, ratio, inspection.width, inspection.height, inspection.hasAlpha].join()
+        const isUnchanged = key === lastKey && lastInspection !== undefined && areBytesEqual(inspection.pixels, lastInspection.pixels)
+        lastInspection = inspection
+        lastKey = key
+
+        if (isUnchanged) {
             return
         }
 
@@ -59,7 +86,6 @@ export const createPixelOverlay = (canvas: HTMLCanvasElement): PixelOverlay => {
             return
         }
 
-        const ratio = window.devicePixelRatio || 1
         const backingWidth = Math.max(1, Math.round(width * ratio))
         const backingHeight = Math.max(1, Math.round(height * ratio))
 
@@ -128,8 +154,6 @@ export const createPixelOverlay = (canvas: HTMLCanvasElement): PixelOverlay => {
     return {
         draw,
         clear,
-        destroy: () => {
-            overlay.remove()
-        },
+        destroy: () => overlay.remove(),
     }
 }

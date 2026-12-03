@@ -18,7 +18,8 @@ export const only = register('only', (sound: unknown, pattern: Pattern) => {
 
     return pattern.filterValues((value) => {
         if (!isControls(value)) {
-            return String(value) === name
+            const parsed = splitSoundName(value)
+            return parsed.name === name && (number === undefined || (parsed.number ?? 0) === number)
         }
 
         const hasName = value.s === name || value.sound === name

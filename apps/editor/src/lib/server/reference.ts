@@ -4,7 +4,7 @@ import { findMarkdown, markdownPages, readNamespace } from '../docs/pages'
 import { categoryCategory, getEntryKey, pageCategories, getEntryKind, getHref, getPathName, indexName, isConcept, typeCategory, uncategorized, type DocumentData, type Entry, type EntryReference, type Namespace, type ReferenceData } from '../docs/reference'
 import { createVocabulary, findCategoryMentions, findWrittenMentions, linkDescription, type Mention, type MentionKind } from './mentions'
 import { readExtensions, type Extension } from './extensions'
-import { readLovechildDocs } from './lovechild'
+import { readLovestoryDocs } from './lovestory'
 import { readStrudelDocs } from './strudel'
 
 const reservedNames = ['code', 'explore', 'examples']
@@ -21,7 +21,7 @@ const findExtensionOwners = (names: ReadonlyArray<string>) => extensions
 
 const createExtensionDoc = (extension: Extension) => {
     const names = [extension.name, ...extension.synonyms]
-    const name = names.find((found) => findMarkdown('lovechild', found)) ?? extension.name
+    const name = names.find((found) => findMarkdown('lovestory', found)) ?? extension.name
 
     return {
         name,
@@ -30,18 +30,18 @@ const createExtensionDoc = (extension: Extension) => {
         owners: extension.owners,
         parameters: extension.parameters,
         returns: extension.returns,
-        namespace: 'lovechild' as const,
+        namespace: 'lovestory' as const,
         description: '',
         examples: [],
     }
 }
 
-const lovechild = [
-    ...readLovechildDocs().map(({ category, ...doc }) => ({ ...doc, categories: [category], namespace: 'lovechild' as const, description: '', examples: [] })),
+const lovestory = [
+    ...readLovestoryDocs().map(({ category, ...doc }) => ({ ...doc, categories: [category], namespace: 'lovestory' as const, description: '', examples: [] })),
     ...extensions.filter((extension) => !strudelNames.has(extension.name)).map(createExtensionDoc),
 ]
 const strudel = strudelDocs.map((doc) => ({ ...doc, owners: findExtensionOwners([doc.name, ...doc.synonyms]), namespace: 'strudel' as const }))
-const generated = [...lovechild, ...strudel]
+const generated = [...lovestory, ...strudel]
 
 const isGenerated = (namespace: Namespace, name: string) => generated.some((doc) => doc.namespace === namespace && doc.name === name)
 
@@ -77,7 +77,7 @@ const createEntries = (): ReadonlyArray<Entry> => {
     })
     const headNames = new Set(pages.filter(canHeadCategory).flatMap((doc) => [doc.name, ...readAliases(doc)]).map((name) => name.toLowerCase()))
     const categoryNames = Array.from(new Set(pages.flatMap((doc) => doc.categories))).filter((category) => !uncategorized.includes(category) && !headNames.has(category.toLowerCase()))
-    const categoryPages = categoryNames.map((name) => ({ namespace: 'lovechild' as const, name, categories: [categoryCategory], synonyms: [], owners: [], parameters: [], returns: [], description: '', examples: [] }))
+    const categoryPages = categoryNames.map((name) => ({ namespace: 'lovestory' as const, name, categories: [categoryCategory], synonyms: [], owners: [], parameters: [], returns: [], description: '', examples: [] }))
 
     return [...pages, ...categoryPages].map((doc) => {
         const title = findMarkdown(doc.namespace, doc.name)?.title
@@ -113,7 +113,7 @@ const linkEntries = () => {
     const described = unlinked.map((entry) => ({ entry, ...linkDescription(entry, vocabulary) }))
     const written = unlinked.flatMap((entry) => findWrittenMentions(entry, readMarkdown(entry), vocabulary))
 
-    const heads = [...unlinked.filter((entry) => entry.namespace === 'strudel'), ...unlinked.filter((entry) => entry.namespace === 'lovechild')].filter(canHeadCategory)
+    const heads = [...unlinked.filter((entry) => entry.namespace === 'strudel'), ...unlinked.filter((entry) => entry.namespace === 'lovestory')].filter(canHeadCategory)
     const categoryPages = new Map(heads.flatMap((entry) => [entry.name, ...entry.synonyms].map((name): [string, Entry] => [name.toLowerCase(), entry])))
     const findCategoryPage = (category: string) => uncategorized.includes(category) ? undefined : categoryPages.get(category.toLowerCase())
     const categorized = unlinked.flatMap((entry) => findCategoryMentions(entry, findCategoryPage))
@@ -185,9 +185,9 @@ export const entries = linkedEntries.entries
 
 export const mentions = linkedEntries.mentions
 
-export const functionEntries = entries.filter((entry) => !isConcept(entry) && entry.href !== getHref('lovechild', indexName))
+export const functionEntries = entries.filter((entry) => !isConcept(entry) && entry.href !== getHref('lovestory', indexName))
 
-const reservedEntry = entries.find((entry) => entry.namespace === 'lovechild' && reservedNames.includes(entry.name))
+const reservedEntry = entries.find((entry) => entry.namespace === 'lovestory' && reservedNames.includes(entry.name))
 
 if (reservedEntry) {
     throw new Error(`${reservedEntry.name} is a reserved page name`)

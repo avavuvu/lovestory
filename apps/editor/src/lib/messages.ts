@@ -1,4 +1,4 @@
-import type { Warning } from '@lovechild/strudel'
+import type { Warning } from '@lovestory/strudel'
 
 export interface Notice {
     kind: 'error' | 'warning' | 'info'

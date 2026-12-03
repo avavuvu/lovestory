@@ -3,7 +3,7 @@
     import { setDocsContext } from './context'
     import { findMarkdown } from './pages'
     import ReferenceEntry from './entry/ReferenceEntry.svelte'
-    import { getCategoryKey, getEntryKey, getKind, lovechildCategories, neutralCategories, type Entry, type Kind, type Links, type ReferenceData } from './reference'
+    import { getCategoryKey, getEntryKey, getKind, lovestoryCategories, neutralCategories, type Entry, type Kind, type Links, type ReferenceData } from './reference'
 
     interface Group {
         key: string
@@ -14,7 +14,7 @@
 
     const kinds: ReadonlyArray<Kind> = ['image', 'text', 'neutral', 'sound']
     const openKinds: ReadonlyArray<Kind> = ['image', 'text']
-    const categoryOrder = [...lovechildCategories, ...neutralCategories]
+    const categoryOrder = [...lovestoryCategories, ...neutralCategories]
 
     let entries: ReadonlyArray<Entry> = $state.raw([])
     let links: Links = $state.raw({})

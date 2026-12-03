@@ -1,4 +1,4 @@
-import { Image, isImage, selectImage } from '@lovechild/core'
+import { Image, isImage, selectImage } from '@lovestory/core'
 import { isPattern, pure, reify, stack, type Pattern, type PatternTransform } from '@strudel/core'
 import { fillGaps } from './signals'
 

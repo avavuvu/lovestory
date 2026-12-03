@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Location, Runtime, Warning } from '@lovechild/strudel'
+    import type { Location, Runtime, Warning } from '@lovestory/strudel'
     import { onMount, type Snippet } from 'svelte'
     import { afterNavigate, goto } from '$app/navigation'
     import { page } from '$app/state'
@@ -13,7 +13,7 @@
     import FrameRate from '$lib/editor/FrameRate.svelte'
     import { countFrame } from '$lib/editor/frames.svelte'
     import Settings from '$lib/editor/Settings.svelte'
-    import { loadSettings, resolutionScales, settings } from '$lib/editor/preferences.svelte'
+    import { getResolutionScale, loadSettings, settings } from '$lib/editor/preferences.svelte'
     import { readSavedCode, saveCode } from '$lib/editor/storage'
     import type { Viewer } from '$lib/editor/viewer'
     import { addRunHint, examples, pickExampleName, pickIndexExampleName } from '$lib/examples/examples'
@@ -125,14 +125,14 @@
 
     const toggleMute = () => {
         if (isMuted) {
-            unmute()
+            unmute().catch(() => {})
             return
         }
 
         mute()
     }
 
-    const mutedNotice: Notice = { kind: 'info', text: 'sound muted — click to unmute', onSelect: unmute }
+    const mutedNotice: Notice = { kind: 'info', text: 'sound muted — click to unmute', onSelect: () => { unmute().catch(() => {}) } }
     const shownNotices = $derived(isMuted && hasBlockedSound ? [mutedNotice, ...notices] : notices)
 
     const showEditorWarning = (warning: Warning) => {
@@ -156,7 +156,9 @@
             const currentPlayId = ++playId
 
             if (!example.isAutomatic && !hasMutedManually) {
-                await unmute()
+                try {
+                    await unmute()
+                } catch {}
 
                 if (currentPlayId !== playId) {
                     return undefined
@@ -208,7 +210,11 @@
             id: editorId,
             code,
             isAutomatic,
-            onFrame: (time, haps) => editor?.highlight(time, haps),
+            onFrame: (time, haps) => {
+                if (isCodePage && settings.display === 'code') {
+                    editor?.highlight(time, haps)
+                }
+            },
             showWarning: showEditorWarning,
             showError: showEditorError,
         })
@@ -227,7 +233,6 @@
 
     const evaluateRemote = (code: string) => {
         editor?.flash()
-        saveCode(code)
         playEditor(code, true)
     }
 
@@ -309,7 +314,7 @@
         const name = parameters.get('name')?.trim() || undefined
 
         Promise.all([
-            import('@lovechild/strudel'),
+            import('@lovestory/strudel'),
             import('$lib/editor/editor'),
             import('$lib/editor/viewer'),
             import('@strudel/codemirror/slider.mjs'),
@@ -323,7 +328,10 @@
 
             runtime = strudel.createRuntime(canvas, {
                 onFrame: (time, haps) => {
-                    countFrame(performance.now())
+                    if (settings.fps === 'on') {
+                        countFrame(performance.now())
+                    }
+
                     playing?.onFrame(time, haps)
                 },
                 onWarning: showWarning,
@@ -334,10 +342,10 @@
                 scope: { slider, sliderWithID },
             })
 
-            runtime.setResolution(resolutionScales[settings.resolution])
+            runtime.setResolution(getResolutionScale(settings.resolution))
 
             if (shouldUnmute) {
-                unmute()
+                unmute().catch(() => {})
             }
 
             const savedCode = readSavedCode()
@@ -376,15 +384,15 @@
 
         return () => {
             isMounted = false
-            collaboration?.destroy()
             viewer?.destroy()
             editor?.destroy()
+            collaboration?.destroy()
             runtime?.destroy()
         }
     })
 
     $effect(() => {
-        runtime?.setResolution(resolutionScales[settings.resolution])
+        runtime?.setResolution(getResolutionScale(settings.resolution))
     })
 
     $effect(() => {

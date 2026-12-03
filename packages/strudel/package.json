@@ -1,5 +1,5 @@
 {
-    "name": "@lovechild/strudel",
+    "name": "@lovestory/strudel",
     "private": true,
     "type": "module",
     "license": "AGPL-3.0-or-later",
@@ -9,8 +9,8 @@
         "./headless": "./src/headless.ts"
     },
     "dependencies": {
-        "@lovechild/core": "workspace:*",
-        "@lovechild/webgl": "workspace:*",
+        "@lovestory/core": "workspace:*",
+        "@lovestory/webgl": "workspace:*",
         "@strudel/core": "workspace:*",
         "@strudel/draw": "workspace:*",
         "@strudel/mini": "workspace:*",

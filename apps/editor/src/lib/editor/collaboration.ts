@@ -74,7 +74,7 @@ export const createCollaboration = ({ room, name, initialCode, onEvaluate }: Col
     const connection = joinRoom({ appId: 'lovestory-collab' }, room)
     const sync = connection.makeAction<Uint8Array>('sync')
     const cursor = connection.makeAction<Uint8Array>('cursor')
-    const run = connection.makeAction<Uint8Array>('run')
+    const run = connection.makeAction<string>('run')
     const peerClients = new Map<string, Set<number>>()
     let hasPeer = false
     let hasEvaluated = false
@@ -151,16 +151,15 @@ export const createCollaboration = ({ room, name, initialCode, onEvaluate }: Col
         applyAwarenessUpdate(awareness, toBytes(data), { peerId })
     })
 
-    run.onMessage((data) => {
+    run.onMessage((code) => {
         if (isDestroyed) {
             return
         }
 
         hasPeer = true
         clearSeed()
-        Y.applyUpdate(document, toBytes(data), remoteOrigin)
         hasEvaluated = true
-        onEvaluate(text.toString())
+        onEvaluate(code)
     })
 
     connection.onPeerJoin(({ peerId }) => {
@@ -228,17 +227,17 @@ export const createCollaboration = ({ room, name, initialCode, onEvaluate }: Col
             }
 
             hasEvaluated = true
-            sendBytes(run, Y.encodeStateAsUpdate(document))
+            run.send(text.toString()).catch(() => {})
         },
         destroy: () => {
             if (isDestroyed) {
                 return
             }
 
-            isDestroyed = true
             clearSeed()
             window.removeEventListener('beforeunload', handleUnload)
             removeAwarenessStates(awareness, [document.clientID], 'local')
+            isDestroyed = true
             connection.leave().catch(() => {})
             awareness.destroy()
             document.destroy()

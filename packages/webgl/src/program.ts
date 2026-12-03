@@ -1,3 +1,13 @@
+export interface ParallelCompileExtension {
+    readonly COMPLETION_STATUS_KHR: GLenum
+}
+
+export interface ProgramEntry {
+    program: WebGLProgram
+    shader: WebGLShader | undefined
+    isDeleted: boolean
+}
+
 const vertexSource = [
     '#version 300 es',
     'void main() {',
@@ -5,38 +15,55 @@ const vertexSource = [
     '}',
 ].join('\n')
 
-const compileShader = (gl: WebGL2RenderingContext, type: GLenum, source: string) => {
-    const shader = gl.createShader(type)!
+export const getParallelCompileExtension = (gl: WebGL2RenderingContext) => gl.getExtension('KHR_parallel_shader_compile') as ParallelCompileExtension | null
 
-    gl.shaderSource(shader, source)
+export const createVertexShader = (gl: WebGL2RenderingContext) => {
+    const shader = gl.createShader(gl.VERTEX_SHADER)!
+    gl.shaderSource(shader, vertexSource)
     gl.compileShader(shader)
-
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(shader)
-        gl.deleteShader(shader)
-        throw new Error(log ?? 'shader compile failed')
-    }
-
     return shader
 }
 
-export const createVertexShader = (gl: WebGL2RenderingContext) => compileShader(gl, gl.VERTEX_SHADER, vertexSource)
+export const startProgram = (gl: WebGL2RenderingContext, vertexShader: WebGLShader, fragmentSource: string): ProgramEntry => {
+    const shader = gl.createShader(gl.FRAGMENT_SHADER)!
+    gl.shaderSource(shader, fragmentSource)
+    gl.compileShader(shader)
 
-export const createProgram = (gl: WebGL2RenderingContext, vertexShader: WebGLShader, fragmentSource: string) => {
-    const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource)
     const program = gl.createProgram()!
-
     gl.attachShader(program, vertexShader)
-    gl.attachShader(program, fragmentShader)
+    gl.attachShader(program, shader)
     gl.linkProgram(program)
-    gl.detachShader(program, fragmentShader)
-    gl.deleteShader(fragmentShader)
 
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        const log = gl.getProgramInfoLog(program)
-        gl.deleteProgram(program)
-        throw new Error(log ?? 'program link failed')
+    return { program, shader, isDeleted: false }
+}
+
+export const isProgramSettled = (gl: WebGL2RenderingContext, entry: ProgramEntry, extension: ParallelCompileExtension | null) => {
+    return entry.shader === undefined || extension === null || gl.getProgramParameter(entry.program, extension.COMPLETION_STATUS_KHR) === true
+}
+
+export const finishProgram = (gl: WebGL2RenderingContext, entry: ProgramEntry) => {
+    const { program, shader } = entry
+
+    if (shader === undefined) {
+        return program
     }
 
+    if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
+        const isCompiled = gl.getShaderParameter(shader, gl.COMPILE_STATUS) === true
+        throw new Error((isCompiled ? gl.getProgramInfoLog(program) : gl.getShaderInfoLog(shader)) || 'program link failed')
+    }
+
+    gl.detachShader(program, shader)
+    gl.deleteShader(shader)
+    entry.shader = undefined
     return program
+}
+
+export const deleteProgram = (gl: WebGL2RenderingContext, entry: ProgramEntry) => {
+    if (entry.shader !== undefined) {
+        gl.deleteShader(entry.shader)
+    }
+
+    gl.deleteProgram(entry.program)
+    entry.isDeleted = true
 }

@@ -6,7 +6,7 @@ A **track** is a line of code that plays. It can be a sound or an image. All tra
 
 In this example, `$drums`, `$osc` and the unnamed `$` are all tracks. `$drums` and `$` are sound tracks, and `$osc` is an image track.
 
-```lovechild
+```lovestory
 $drums: s("bd*4, hh*8")
 
 $: s("hh*16")
@@ -26,7 +26,7 @@ When a track is a [[stack()]] of several sounds, `$drums.hits()` reacts to every
 
 ### [[only()]]
 
-```lovechild
+```lovestory
 $drums: stack(
   s("bd*4"),
   s("hh*8")
@@ -39,7 +39,7 @@ $osc: osc(10).scale($drums.only("bd").hits())
 
 ### [[track()]]
 
-```lovechild
+```lovestory
 $: stack(
   s("bd*4").track("$bd"),
   s("hh*8")

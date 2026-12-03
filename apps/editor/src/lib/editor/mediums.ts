@@ -1,6 +1,6 @@
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
-import { getBlockName, isName, readFunctionMedium, readMethodMedium, type Medium } from '@lovechild/strudel/editor'
+import { getBlockName, isName, readFunctionMedium, readMethodMedium, type Medium } from '@lovestory/strudel/editor'
 import type { SyntaxNode, Tree } from '@lezer/common'
 
 export interface MediumMark {

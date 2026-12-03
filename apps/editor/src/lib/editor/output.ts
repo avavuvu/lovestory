@@ -1,4 +1,4 @@
-import type { Graph, Pass, Uniform } from '@lovechild/strudel'
+import type { Graph, Pass, Uniform } from '@lovestory/strudel'
 import type { OutputDisplay } from './displays'
 
 export interface Output {
@@ -20,14 +20,21 @@ const describeValue = (value: Uniform['value']) => {
     return JSON.stringify(value.queryArc(0, 1).map((hap) => hap.value))
 }
 
+const formatPass = (pass: Pass, uniforms: ReadonlyArray<Uniform>) => {
+    const header = [
+        `// ${describeTarget(pass)}`,
+        ...pass.uniforms.map((uniformIndex, localIndex) => `// parameter${localIndex} = ${describeValue(uniforms[uniformIndex].value)}`),
+    ]
+
+    return [...header, pass.source].join('\n')
+}
+
 const formatShaders = (graph: Graph | undefined) => {
     if (!graph) {
         return ''
     }
 
-    const uniforms = graph.uniforms.map((uniform) => `// ${uniform.name} = ${describeValue(uniform.value)}`)
-    const passes = graph.passes.map((pass) => `// ${describeTarget(pass)}\n${pass.source}`)
-    return [uniforms.join('\n'), ...passes].join('\n\n')
+    return graph.passes.map((pass) => formatPass(pass, graph.uniforms)).join('\n\n')
 }
 
 const formatCode = async (code: string) => {

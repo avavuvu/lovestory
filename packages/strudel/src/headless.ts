@@ -1,4 +1,4 @@
-import { generateGraph, type Graph } from '@lovechild/core'
+import { generateGraph, type Graph } from '@lovestory/core'
 import { stack, type Pattern } from '@strudel/core'
 import { compileCode } from './evaluation/compile'
 import { createInput, type Input } from './playback/inputs'

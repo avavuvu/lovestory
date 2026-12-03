@@ -19,17 +19,17 @@ const listFolder = (entry: string) => readdirSync(dirname(entry))
     .filter((file) => file.endsWith('.ts'))
     .map((file) => join(dirname(entry), file))
 
-export const strudelFolder = dirname(resolvePackage('@lovechild/strudel'))
+export const strudelFolder = dirname(resolvePackage('@lovestory/strudel'))
 
 const createChecker = () => {
-    const entry = resolvePackage('@lovechild/core')
-    const program = ts.createProgram([entry, ...listFolder(resolvePackage('@lovechild/strudel'))], options)
+    const entry = resolvePackage('@lovestory/core')
+    const program = ts.createProgram([entry, ...listFolder(resolvePackage('@lovestory/strudel'))], options)
     const checker = program.getTypeChecker()
     const source = program.getSourceFile(entry)
     const entrySymbol = source && checker.getSymbolAtLocation(source)
 
     if (!entrySymbol) {
-        throw new Error('@lovechild/core could not be read for parameter types')
+        throw new Error('@lovestory/core could not be read for parameter types')
     }
 
     return { program, checker, exports: checker.getExportsOfModule(entrySymbol) }

@@ -62,7 +62,7 @@ vec4 voronoi(vec2 coordinate, float scale, float speed, float blending) {
     vec2 scaled = (coordinate - 0.5) * scale;
     vec2 cell = floor(scaled);
     vec2 position = fract(scaled);
-    float closestDistance = 10.0;
+    float closestDistanceSquared = 100.0;
     vec2 closestPoint = vec2(0.0);
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
@@ -70,14 +70,15 @@ vec4 voronoi(vec2 coordinate, float scale, float speed, float blending) {
             vec2 seed = cell + neighbor;
             vec2 point = fract(sin(vec2(dot(seed, vec2(127.1, 311.7)), dot(seed, vec2(269.5, 183.3)))) * 43758.5453);
             point = 0.5 + 0.5 * sin(TAU * (speed * time + point));
-            float separation = length(neighbor + point - position);
-            if (separation < closestDistance) {
-                closestDistance = separation;
+            vec2 offset = neighbor + point - position;
+            float separationSquared = dot(offset, offset);
+            if (separationSquared < closestDistanceSquared) {
+                closestDistanceSquared = separationSquared;
                 closestPoint = point;
             }
         }
     }
-    float value = dot(closestPoint, vec2(0.3, 0.6)) * (1.0 - blending * closestDistance);
+    float value = dot(closestPoint, vec2(0.3, 0.6)) * (1.0 - blending * sqrt(closestDistanceSquared));
     return vec4(vec3(value), 1.0);
 }`,
     },

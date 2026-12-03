@@ -7,7 +7,7 @@
 
     const guessHref = (written: string) => {
         const name = written.trim().replace(/\(\)$/, '')
-        return name.startsWith(strudelPrefix) ? getHref('strudel', name.slice(strudelPrefix.length)) : getHref('lovechild', name)
+        return name.startsWith(strudelPrefix) ? getHref('strudel', name.slice(strudelPrefix.length)) : getHref('lovestory', name)
     }
 
     const context = getDocsContext()

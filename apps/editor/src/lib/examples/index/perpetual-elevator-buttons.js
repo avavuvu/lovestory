@@ -1,14 +1,10 @@
-let drift = saw.slow(6)
+// alt+enter to run
 
-let rainbow = rgb(
-  osc(0.16, drift.sub(0.16)),
-  osc(0.16, drift),
-  osc(0.16, drift.add(0.16))
-)
+let drift = saw.slow(6)
 
 let $o1 = shape(3)
   .scale(0.3)
-  .add(rainbow)
+  .add(osc(0.16).splitX(0.6))
   .add(previous($o1).mult(
     sine2
       .slow(12.5)

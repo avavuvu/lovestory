@@ -1,5 +1,5 @@
-import type { MediaInput } from '@lovechild/core'
-import type { MediaElement, Renderer } from '@lovechild/webgl'
+import type { MediaInput } from '@lovestory/core'
+import type { MediaElement, Renderer } from '@lovestory/webgl'
 import { getOrCreate } from '../maps'
 import type { ErrorReporter } from './errors'
 
@@ -51,44 +51,6 @@ const startCamera = async (element: HTMLVideoElement) => {
     }
 }
 
-const createMediaElement = (input: MediaInput, errors: ErrorReporter): MediaElement => {
-    switch (input.name) {
-        case 'text': {
-            return document.createElement('canvas')
-        }
-        case 'picture': {
-            const element = document.createElement('img')
-            element.crossOrigin = 'anonymous'
-            element.addEventListener('error', () => {
-                if (!releasedElements.has(element)) {
-                    errors.report(new Error(`could not load picture "${input.source}"`))
-                }
-            })
-            element.src = input.source
-            return element
-        }
-        case 'video': {
-            const element = createVideoElement()
-            element.src = input.source
-            element.play().catch((error: unknown) => {
-                if (!releasedElements.has(element)) {
-                    errors.report(error)
-                }
-            })
-            return element
-        }
-        case 'camera': {
-            const element = createVideoElement()
-            startCamera(element).catch((error: unknown) => {
-                if (!releasedElements.has(element)) {
-                    errors.report(error)
-                }
-            })
-            return element
-        }
-    }
-}
-
 const releaseMediaElement = (element: MediaElement) => {
     releasedElements.add(element)
 
@@ -116,7 +78,53 @@ const releaseMediaElement = (element: MediaElement) => {
 export const createMediaCache = (renderer: Renderer, errors: ErrorReporter) => {
     const elements = new Map<string, MediaElement>()
 
-    const get = (input: MediaInput) => getOrCreate(elements, input.key, () => createMediaElement(input, errors))
+    const failMedia = (key: string, element: MediaElement, error: unknown) => {
+        if (releasedElements.has(element)) {
+            return
+        }
+
+        if (elements.get(key) === element) {
+            elements.delete(key)
+        }
+
+        releaseMediaElement(element)
+        renderer.release(element)
+        errors.report(error)
+    }
+
+    const createMediaElement = (input: MediaInput): MediaElement => {
+        switch (input.name) {
+            case 'text': {
+                return document.createElement('canvas')
+            }
+            case 'picture': {
+                const element = document.createElement('img')
+                element.crossOrigin = 'anonymous'
+                element.addEventListener('error', () => {
+                    failMedia(input.key, element, new Error(`could not load picture "${input.source}"`))
+                })
+                element.src = input.source
+                return element
+            }
+            case 'video': {
+                const element = createVideoElement()
+                element.src = input.source
+                element.play().catch((error: unknown) => {
+                    failMedia(input.key, element, error)
+                })
+                return element
+            }
+            case 'camera': {
+                const element = createVideoElement()
+                startCamera(element).catch((error: unknown) => {
+                    failMedia(input.key, element, error)
+                })
+                return element
+            }
+        }
+    }
+
+    const get = (input: MediaInput) => getOrCreate(elements, input.key, () => createMediaElement(input))
 
     const releaseUnused = (used: ReadonlyArray<MediaInput>) => {
         const usedKeys = new Set(used.map((input) => input.key))

@@ -34,7 +34,7 @@ const readList = (category: string | ReadonlyArray<string> | undefined): Readonl
     return typeof category === 'string' ? [category] : category
 }
 
-export const readNamespace = (path: string): Namespace => path.startsWith('./pages/strudel/') ? 'strudel' : 'lovechild'
+export const readNamespace = (path: string): Namespace => path.startsWith('./pages/strudel/') ? 'strudel' : 'lovestory'
 
 export const markdownPages: ReadonlyArray<MarkdownPage> = Object.entries(modules).map(([path, module]) => ({
     namespace: readNamespace(path),

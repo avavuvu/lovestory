@@ -87,7 +87,9 @@ vec4 diff(vec4 color, vec4 other) {
         shapes: [],
         glsl: `
 vec4 layer(vec4 color, vec4 other) {
-    return vec4(mix(color.rgb, other.rgb, other.a), clamp(color.a + other.a, 0.0, 1.0));
+    float alpha = other.a + color.a * (1.0 - other.a);
+    vec3 rgb = alpha > 0.0001 ? (other.rgb * other.a + color.rgb * color.a * (1.0 - other.a)) / alpha : vec3(0.0);
+    return vec4(rgb, alpha);
 }`,
     },
     mask: {

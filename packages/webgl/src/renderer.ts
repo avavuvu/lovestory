@@ -1,7 +1,12 @@
-import type { BufferDescription, BufferInput, Graph, Inspection, Target } from '@lovechild/core'
-import { createFeedbackBuffer, deleteFeedbackBuffer, resizeFeedbackBuffer, updateMipmaps, type FeedbackBuffer } from './buffer'
+import type { BufferDescription, BufferInput, Graph, Inspection, Pass, Target } from '@lovestory/core'
+import { clearFeedbackBuffer, createFeedbackBuffer, deleteFeedbackBuffer, resizeFeedbackBuffer, type FeedbackBuffer } from './buffer'
 import { createEmptyTexture, createMediaTexture, deleteMediaTexture, getCurrentTexture, stopWatchingFrames, updateMediaTexture, type MediaElement, type MediaTexture } from './media'
-import { createProgram, createVertexShader } from './program'
+import { createVertexShader, deleteProgram, finishProgram, getParallelCompileExtension, isProgramSettled, startProgram, type ProgramEntry } from './program'
+
+interface ParameterBinding {
+    index: number
+    location: WebGLUniformLocation
+}
 
 interface CompiledPass {
     program: WebGLProgram
@@ -14,15 +19,15 @@ interface CompiledPass {
     isFirstFrameLocation: WebGLUniformLocation | null
     originLocation: WebGLUniformLocation | null
     bufferResolutionLocation: WebGLUniformLocation | null
-    parameterLocations: ReadonlyArray<WebGLUniformLocation | null>
-    inputLocations: ReadonlyArray<WebGLUniformLocation | null>
+    parameters: ReadonlyArray<ParameterBinding>
     media: ReadonlyArray<number>
-    mediaLocations: ReadonlyArray<MediaLocation>
+    mediaSizeLocations: ReadonlyArray<WebGLUniformLocation | null>
 }
 
-interface MediaLocation {
-    image: WebGLUniformLocation | null
-    size: WebGLUniformLocation | null
+interface GraphRecord {
+    generation: number
+    entries: ReadonlyArray<ProgramEntry>
+    passes: ReadonlyArray<CompiledPass> | undefined
 }
 
 interface BufferSlot {
@@ -40,14 +45,13 @@ export interface PixelInspection {
 }
 
 export interface CompiledGraph {
-    passes: ReadonlyArray<CompiledPass>
-    bufferCount: number
-    buffers: ReadonlyArray<BufferDescription>
-    inspection?: Inspection
+    readonly graph: Graph
 }
 
 export interface Renderer {
     compile: (graph: Graph) => CompiledGraph
+    isReady: (graph: CompiledGraph) => boolean
+    syncSize: () => { width: number, height: number }
     draw: (graph: CompiledGraph, values: ReadonlyArray<number>, time: number, cps: number, previews: ReadonlyArray<HTMLElement>, media: ReadonlyArray<MediaElement>) => PixelInspection | undefined
     clear: () => void
     setScale: (scale: number) => void
@@ -56,6 +60,8 @@ export interface Renderer {
 }
 
 const maximumInspectionSize = 32
+const maximumPrograms = 64
+const inspectionInterval = 100
 
 export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false })
@@ -64,13 +70,15 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
         throw new Error('WebGL 2 is not available')
     }
 
+    let parallelExtension = getParallelCompileExtension(gl)
     let vertexShader = createVertexShader(gl)
     let emptyTexture = createEmptyTexture(gl)
-    let maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
-    const programs = new Map<string, WebGLProgram>()
-    const buffers: Array<BufferSlot> = []
+    let maximumTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+    const programs = new Map<string, ProgramEntry>()
+    const buffersByKey = new Map<string, BufferSlot>()
+    const activeBuffers: Array<BufferSlot> = []
     const mediaTextures = new Map<MediaElement, MediaTexture>()
-    const graphSources = new WeakMap<CompiledGraph, { source: Graph, generation: number }>()
+    const records = new WeakMap<CompiledGraph, GraphRecord>()
     let generation = 0
     let writeIndex = 0
     let drawnGraph: CompiledGraph | undefined
@@ -78,28 +86,93 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     let wasResized = false
     let isContextLost = false
     let isDestroyed = false
+    let lastInspection: PixelInspection | undefined
+    let lastInspectionTime = -Infinity
+
+    const isUnavailable = () => isDestroyed || isContextLost
 
     const getProgram = (source: string) => {
         const existing = programs.get(source)
-
-        if (existing) {
-            return existing
-        }
-
-        const program = createProgram(gl, vertexShader, source)
-        programs.set(source, program)
-        return program
+        programs.delete(source)
+        const entry = existing ?? startProgram(gl, vertexShader, source)
+        programs.set(source, entry)
+        return entry
     }
 
-    const deleteUnusedPrograms = (graph: CompiledGraph) => {
-        const used = new Set(graph.passes.map((pass) => pass.program))
+    const finishEntry = (source: string, entry: ProgramEntry) => {
+        try {
+            return finishProgram(gl, entry)
+        } catch (error) {
+            deleteProgram(gl, entry)
+            programs.delete(source)
+            throw error
+        }
+    }
 
-        for (const [source, program] of programs) {
-            if (!used.has(program)) {
-                gl.deleteProgram(program)
+    const evictPrograms = (kept: ReadonlyArray<ProgramEntry>) => {
+        for (const [source, entry] of programs) {
+            if (programs.size <= maximumPrograms) {
+                return
+            }
+
+            if (!kept.includes(entry)) {
+                deleteProgram(gl, entry)
                 programs.delete(source)
             }
         }
+    }
+
+    const buildCompiledPass = (pass: Pass, program: WebGLProgram): CompiledPass => {
+        const getLocation = (name: string) => gl.getUniformLocation(program, name)
+        const parameters = pass.uniforms.flatMap((index, localIndex) => {
+            const location = getLocation(`parameter${localIndex}`)
+            return location === null ? [] : [{ index, location }]
+        })
+
+        gl.useProgram(program)
+
+        for (const [unit, input] of pass.inputs.entries()) {
+            gl.uniform1i(getLocation(input.name), unit)
+        }
+
+        for (const position of pass.media.keys()) {
+            gl.uniform1i(getLocation(`media${position}`), pass.inputs.length + position)
+        }
+
+        return {
+            program,
+            target: pass.target,
+            inputs: pass.inputs,
+            areaSizeLocation: getLocation('areaSize'),
+            timeLocation: getLocation('time'),
+            previousTimeLocation: getLocation('previousTime'),
+            cpsLocation: getLocation('cps'),
+            isFirstFrameLocation: getLocation('isFirstFrame'),
+            originLocation: getLocation('origin'),
+            bufferResolutionLocation: getLocation('bufferResolution'),
+            parameters,
+            media: pass.media,
+            mediaSizeLocations: pass.media.map((_index, position) => getLocation(`media${position}Size`)),
+        }
+    }
+
+    const prepareRecord = (compiled: CompiledGraph) => {
+        const record = records.get(compiled)!
+
+        if (record.generation !== generation || record.entries.some((entry) => entry.isDeleted)) {
+            record.generation = generation
+            record.entries = compiled.graph.passes.map((pass) => getProgram(pass.source))
+            record.passes = undefined
+        }
+
+        return record
+    }
+
+    const finishRecord = (compiled: CompiledGraph) => {
+        const record = prepareRecord(compiled)
+
+        record.passes ??= compiled.graph.passes.map((pass, index) => buildCompiledPass(pass, finishEntry(pass.source, record.entries[index])))
+        return record
     }
 
     let size = { width: Math.max(1, canvas.width), height: Math.max(1, canvas.height) }
@@ -111,11 +184,9 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
             return
         }
 
-        const ratio = window.devicePixelRatio * scale
-
         size = {
-            width: Math.min(maxTextureSize, Math.max(1, Math.round(bounds.width * ratio))),
-            height: Math.min(maxTextureSize, Math.max(1, Math.round(bounds.height * ratio))),
+            width: Math.min(maximumTextureSize, Math.max(1, Math.round(bounds.width * scale))),
+            height: Math.min(maximumTextureSize, Math.max(1, Math.round(bounds.height * scale))),
         }
     }
 
@@ -147,7 +218,8 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
         isContextLost = false
         generation += 1
         programs.clear()
-        buffers.length = 0
+        buffersByKey.clear()
+        activeBuffers.length = 0
 
         for (const element of mediaTextures.keys()) {
             stopWatchingFrames(element)
@@ -155,8 +227,10 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
 
         mediaTextures.clear()
         drawnGraph = undefined
+        lastInspection = undefined
         wasResized = true
-        maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+        parallelExtension = getParallelCompileExtension(gl)
+        maximumTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
         vertexShader = createVertexShader(gl)
         emptyTexture = createEmptyTexture(gl)
     }
@@ -169,59 +243,60 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
             return 1
         }
 
-        return Math.min(maxTextureSize, Math.max(1, Math.round(value)))
+        return Math.min(maximumTextureSize, Math.max(1, Math.round(value)))
     }
 
     const resizeCanvas = () => {
         const { width, height } = size
 
-        if (canvas.width === width && canvas.height === height) {
-            return
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width
+            canvas.height = height
+            wasResized = true
         }
 
-        canvas.width = width
-        canvas.height = height
-        wasResized = true
+        return size
     }
 
     const syncBuffers = (descriptions: ReadonlyArray<BufferDescription>, values: ReadonlyArray<number>) => {
-        while (buffers.length > descriptions.length) {
-            const removed = buffers.pop()
+        const usedKeys = new Set(descriptions.map((description) => description.key))
 
-            if (removed) {
-                deleteFeedbackBuffer(gl, removed.buffer)
+        for (const [key, slot] of buffersByKey) {
+            if (!usedKeys.has(key)) {
+                deleteFeedbackBuffer(gl, slot.buffer)
+                buffersByKey.delete(key)
             }
         }
 
-        for (let index = 0; index < descriptions.length; index++) {
-            const description = descriptions[index]
+        activeBuffers.length = 0
+
+        for (const description of descriptions) {
             const width = description.size ? clampDimension(values[description.size.widthUniform]) : canvas.width
             const height = description.size ? clampDimension(values[description.size.heightUniform]) : canvas.height
             const isNearest = Boolean(description.isNearest)
-            const existing = buffers[index]
+            let slot = buffersByKey.get(description.key)
 
-            if (!existing) {
-                buffers.push({ buffer: createFeedbackBuffer(gl, width, height, isNearest), width, height, isNearest })
-                continue
+            if (slot && slot.isNearest !== isNearest) {
+                deleteFeedbackBuffer(gl, slot.buffer)
+                slot = undefined
             }
 
-            if (existing.isNearest !== isNearest) {
-                deleteFeedbackBuffer(gl, existing.buffer)
-                buffers[index] = { buffer: createFeedbackBuffer(gl, width, height, isNearest), width, height, isNearest }
-                continue
+            if (!slot) {
+                slot = { buffer: createFeedbackBuffer(gl, width, height, isNearest), width, height, isNearest }
+                buffersByKey.set(description.key, slot)
+            } else if (slot.width !== width || slot.height !== height) {
+                resizeFeedbackBuffer(gl, slot.buffer, width, height, isNearest)
+                slot.width = width
+                slot.height = height
             }
 
-            if (existing.width !== width || existing.height !== height) {
-                resizeFeedbackBuffer(gl, existing.buffer, width, height, isNearest)
-                existing.width = width
-                existing.height = height
-            }
+            activeBuffers.push(slot)
         }
     }
 
     const getTexture = (input: BufferInput) => {
         const index = input.frame === 'current' ? writeIndex : 1 - writeIndex
-        return buffers[input.buffer].buffer.textures[index]
+        return activeBuffers[input.buffer].buffer.textures[index]
     }
 
     const updateMedia = (element: MediaElement) => {
@@ -236,18 +311,15 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     }
 
     const clearScreen = () => {
-        if (isDestroyed || isContextLost) {
-            return
-        }
-
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         gl.viewport(0, 0, canvas.width, canvas.height)
+        gl.clearColor(0, 0, 0, 1)
         gl.clear(gl.COLOR_BUFFER_BIT)
     }
 
     const getArea = (target: Target, previews: ReadonlyArray<HTMLElement>, canvasBounds: DOMRect | undefined) => {
         if (target.kind === 'buffer') {
-            const slot = buffers[target.index]
+            const slot = activeBuffers[target.index]
             return { x: 0, y: 0, width: slot.width, height: slot.height }
         }
 
@@ -275,15 +347,18 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
         return isVisible ? area : undefined
     }
 
-    const readInspection = (inspection: Inspection | undefined): PixelInspection | undefined => {
-        if (!inspection) {
+    const readInspection = (inspection: Inspection | undefined, isNewGraph: boolean, now: number) => {
+        const slot = inspection && activeBuffers[inspection.buffer]
+
+        if (!inspection || !slot || slot.width > maximumInspectionSize || slot.height > maximumInspectionSize) {
+            lastInspection = undefined
             return undefined
         }
 
-        const slot = buffers[inspection.buffer]
+        const isSameSize = lastInspection?.width === slot.width && lastInspection.height === slot.height && lastInspection.hasAlpha === inspection.hasAlpha
 
-        if (!slot || slot.width > maximumInspectionSize || slot.height > maximumInspectionSize) {
-            return undefined
+        if (!isNewGraph && isSameSize && now - lastInspectionTime < inspectionInterval) {
+            return lastInspection
         }
 
         const pixels = new Uint8Array(slot.width * slot.height * 4)
@@ -291,85 +366,63 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
         gl.readPixels(0, 0, slot.width, slot.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 
-        return { width: slot.width, height: slot.height, pixels, hasAlpha: inspection.hasAlpha }
-    }
-
-    const compileGraph = (graph: Graph): CompiledGraph => {
-        if (isDestroyed || isContextLost) {
-            const empty: CompiledGraph = { passes: [], bufferCount: graph.bufferCount, buffers: graph.buffers, inspection: graph.inspection }
-            graphSources.set(empty, { source: graph, generation: -1 })
-            return empty
-        }
-
-        const compiled: CompiledGraph = {
-            bufferCount: graph.bufferCount,
-            buffers: graph.buffers,
-            inspection: graph.inspection,
-            passes: graph.passes.map((pass) => {
-                const program = getProgram(pass.source)
-
-                return {
-                    program,
-                    target: pass.target,
-                    inputs: pass.inputs,
-                    areaSizeLocation: gl.getUniformLocation(program, 'areaSize'),
-                    timeLocation: gl.getUniformLocation(program, 'time'),
-                    previousTimeLocation: gl.getUniformLocation(program, 'previousTime'),
-                    cpsLocation: gl.getUniformLocation(program, 'cps'),
-                    isFirstFrameLocation: gl.getUniformLocation(program, 'isFirstFrame'),
-                    originLocation: gl.getUniformLocation(program, 'origin'),
-                    bufferResolutionLocation: gl.getUniformLocation(program, 'bufferResolution'),
-                    parameterLocations: graph.uniforms.map((uniform) => gl.getUniformLocation(program, uniform.name)),
-                    inputLocations: pass.inputs.map((input) => gl.getUniformLocation(program, input.name)),
-                    media: pass.media,
-                    mediaLocations: pass.media.map((index) => ({
-                        image: gl.getUniformLocation(program, `media${index}`),
-                        size: gl.getUniformLocation(program, `media${index}Size`),
-                    })),
-                }
-            }),
-        }
-
-        graphSources.set(compiled, { source: graph, generation })
-        return compiled
+        lastInspection = { width: slot.width, height: slot.height, pixels, hasAlpha: inspection.hasAlpha }
+        lastInspectionTime = now
+        return lastInspection
     }
 
     return {
-        compile: compileGraph,
-        draw: (graph, values, time, cps, previews, media) => {
-            if (isDestroyed || isContextLost) {
+        compile: (graph) => {
+            const compiled: CompiledGraph = { graph }
+            records.set(compiled, { generation: -1, entries: [], passes: undefined })
+
+            if (!isUnavailable()) {
+                prepareRecord(compiled)
+            }
+
+            return compiled
+        },
+        isReady: (compiled) => {
+            if (isUnavailable()) {
+                return false
+            }
+
+            const record = prepareRecord(compiled)
+
+            if (!record.entries.every((entry) => isProgramSettled(gl, entry, parallelExtension))) {
+                return false
+            }
+
+            finishRecord(compiled)
+            return true
+        },
+        syncSize: () => isUnavailable() ? size : resizeCanvas(),
+        draw: (compiled, values, time, cps, previews, media) => {
+            if (isUnavailable()) {
                 return undefined
             }
 
-            let activeGraph = graph
-            const record = graphSources.get(graph)
+            const { graph } = compiled
+            const record = finishRecord(compiled)
+            const isNewGraph = compiled !== drawnGraph
 
-            if (record && record.generation !== generation) {
-                activeGraph = compileGraph(record.source)
-                graph.passes = activeGraph.passes
-                graphSources.set(graph, { source: record.source, generation })
+            if (isNewGraph) {
+                evictPrograms(record.entries)
             }
 
             resizeCanvas()
-            syncBuffers(activeGraph.buffers, values)
-            const isNewGraph = graph !== drawnGraph
+            syncBuffers(graph.buffers, values)
             const isFirstFrame = isNewGraph || wasResized
-
-            if (isNewGraph) {
-                deleteUnusedPrograms(activeGraph)
-            }
-
             const lastTime = isFirstFrame ? time : previousTime
             const readyMedia = media.map(updateMedia)
-            const hasScreenPass = activeGraph.passes.some((pass) => pass.target.kind === 'screen')
-            const hasPreviewPass = activeGraph.passes.some((pass) => pass.target.kind === 'preview')
-            const canvasBounds = hasPreviewPass ? canvas.getBoundingClientRect() : undefined
+            const passes = record.passes ?? []
+            const canvasBounds = passes.some((pass) => pass.target.kind === 'preview') ? canvas.getBoundingClientRect() : undefined
 
-            if (!hasScreenPass) {
+            if (!passes.some((pass) => pass.target.kind === 'screen')) {
                 clearScreen()
             }
 
-            for (const pass of activeGraph.passes) {
+            for (const pass of passes) {
                 const { target } = pass
                 const area = getArea(target, previews, canvasBounds)
 
@@ -377,10 +430,9 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
                     continue
                 }
 
-                const slot = target.kind === 'buffer' ? buffers[target.index] : undefined
-                const framebuffer = slot ? slot.buffer.framebuffers[writeIndex] : null
+                const slot = target.kind === 'buffer' ? activeBuffers[target.index] : undefined
 
-                gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+                gl.bindFramebuffer(gl.FRAMEBUFFER, slot ? slot.buffer.framebuffers[writeIndex] : null)
                 gl.viewport(area.x, area.y, area.width, area.height)
                 gl.useProgram(pass.program)
                 gl.uniform2f(pass.areaSizeLocation, area.width, area.height)
@@ -391,77 +443,68 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
                 gl.uniform1f(pass.cpsLocation, cps)
                 gl.uniform1f(pass.isFirstFrameLocation, isFirstFrame ? 1 : 0)
 
-                for (let index = 0; index < values.length; index++) {
-                    const location = pass.parameterLocations[index]
-
-                    if (location !== null) {
-                        gl.uniform1f(location, values[index])
-                    }
+                for (const binding of pass.parameters) {
+                    gl.uniform1f(binding.location, values[binding.index])
                 }
 
-                for (let unit = 0; unit < pass.inputs.length; unit++) {
+                for (const [unit, input] of pass.inputs.entries()) {
                     gl.activeTexture(gl.TEXTURE0 + unit)
-                    gl.bindTexture(gl.TEXTURE_2D, getTexture(pass.inputs[unit]))
-                    gl.uniform1i(pass.inputLocations[unit], unit)
+                    gl.bindTexture(gl.TEXTURE_2D, getTexture(input))
                 }
 
-                for (let position = 0; position < pass.media.length; position++) {
-                    const index = pass.media[position]
-                    const unit = pass.inputs.length + position
+                for (const [position, index] of pass.media.entries()) {
                     const ready = readyMedia[index]
-                    const location = pass.mediaLocations[position]
 
-                    gl.activeTexture(gl.TEXTURE0 + unit)
+                    gl.activeTexture(gl.TEXTURE0 + pass.inputs.length + position)
                     gl.bindTexture(gl.TEXTURE_2D, ready ? getCurrentTexture(ready) : emptyTexture)
-                    gl.uniform1i(location.image, unit)
-                    gl.uniform2f(location.size, ready?.width ?? 1, ready?.height ?? 1)
+                    gl.uniform2f(pass.mediaSizeLocations[position], ready?.width ?? 1, ready?.height ?? 1)
                 }
 
                 gl.drawArrays(gl.TRIANGLES, 0, 3)
-
-                if (slot) {
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-
-                    if (!slot.isNearest) {
-                        updateMipmaps(gl, slot.buffer, writeIndex)
-                    }
-                }
             }
 
-            const inspection = readInspection(activeGraph.inspection)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            const inspection = readInspection(graph.inspection, isNewGraph, performance.now())
             writeIndex = 1 - writeIndex
-            drawnGraph = graph
+            drawnGraph = compiled
             previousTime = time
             wasResized = false
             return inspection
         },
-        clear: clearScreen,
-        setScale: (next) => {
-            if (!Number.isFinite(next) || next <= 0) {
+        clear: () => {
+            if (isUnavailable()) {
                 return
             }
 
-            scale = next
-            measure()
+            for (const slot of buffersByKey.values()) {
+                clearFeedbackBuffer(gl, slot.buffer)
+            }
+
+            clearScreen()
+            drawnGraph = undefined
+            lastInspection = undefined
+        },
+        setScale: (next) => {
+            if (Number.isFinite(next) && next > 0) {
+                scale = next
+                measure()
+            }
         },
         release: (element) => {
             stopWatchingFrames(element)
             const media = mediaTextures.get(element)
 
-            if (media) {
-                if (!isDestroyed && !isContextLost) {
-                    deleteMediaTexture(gl, media)
-                }
-
-                mediaTextures.delete(element)
+            if (media && !isUnavailable()) {
+                deleteMediaTexture(gl, media)
             }
+
+            mediaTextures.delete(element)
         },
         destroy: () => {
             if (isDestroyed) {
                 return
             }
 
-            isDestroyed = true
             observer.disconnect()
             canvas.removeEventListener('webglcontextlost', handleContextLost)
             canvas.removeEventListener('webglcontextrestored', handleContextRestored)
@@ -471,11 +514,11 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
             }
 
             if (!isContextLost) {
-                for (const program of programs.values()) {
-                    gl.deleteProgram(program)
+                for (const entry of programs.values()) {
+                    deleteProgram(gl, entry)
                 }
 
-                for (const slot of buffers) {
+                for (const slot of buffersByKey.values()) {
                     deleteFeedbackBuffer(gl, slot.buffer)
                 }
 
@@ -487,10 +530,13 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
                 gl.deleteShader(vertexShader)
             }
 
+            isDestroyed = true
             programs.clear()
-            buffers.length = 0
+            buffersByKey.clear()
+            activeBuffers.length = 0
             mediaTextures.clear()
             drawnGraph = undefined
+            lastInspection = undefined
         },
     }
 }

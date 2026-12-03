@@ -1,4 +1,4 @@
-import type { Image } from '@lovechild/core'
+import type { Image } from '@lovestory/core'
 import type { Pattern } from '@strudel/core'
 import { transpiler, type Widget } from '@strudel/transpiler'
 import type { Sketch } from './locations'

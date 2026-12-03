@@ -1,6 +1,6 @@
-const codeKey = 'lovechild:code'
+const codeKey = 'lovestory:code'
 
-const settingsKey = 'lovechild:settings'
+const settingsKey = 'lovestory:settings'
 
 const readStored = (key: string) => {
     try {

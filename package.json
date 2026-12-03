@@ -1,5 +1,5 @@
 {
-    "name": "lovechild",
+    "name": "lovestory",
     "private": true,
     "type": "module",
     "license": "AGPL-3.0-or-later",
@@ -19,9 +19,9 @@
     "scripts": {
         "strudel": "bun scripts/strudel.ts",
         "setup": "bun run strudel",
-        "build": "bun --filter @lovechild/editor build",
-        "dev": "bun --filter @lovechild/editor dev",
-        "check": "tsc -p packages/core && tsc -p packages/webgl && tsc -p packages/strudel && bun --filter @lovechild/editor check"
+        "build": "bun --filter @lovestory/editor build",
+        "dev": "bun --filter @lovestory/editor dev",
+        "check": "tsc -p packages/core && tsc -p packages/webgl && tsc -p packages/strudel && bun --filter @lovestory/editor check"
     },
     "devDependencies": {
         "typescript": "^6.0.3"

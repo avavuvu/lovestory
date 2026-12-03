@@ -7,7 +7,7 @@ parameters:
 
 **track()** names part of a [[tracks|track]] so you can use it somewhere else. 
 
-```lovechild
+```lovestory
 $: stack(
   s("bd:3(<4!7 <3 6>>,12)").track("$bd"),
   s("sd:3(<2!3 3>,12,3)").track("$sd"),

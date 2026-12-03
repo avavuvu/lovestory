@@ -1,5 +1,5 @@
-import type { TextSettings, Value } from '@lovechild/core'
-import { markCanvasChanged } from '@lovechild/webgl'
+import type { TextSettings, Value } from '@lovestory/core'
+import { markCanvasChanged } from '@lovestory/webgl'
 import { isPattern, type Hap } from '@strudel/core'
 
 export interface TextLayer {
@@ -31,11 +31,21 @@ const margin = 0.05
 
 const outlineScale = 0.05
 
+const maximumAnimatedTextDimension = 1280
+
 const toText = (value: unknown, fallback: string) => typeof value === 'string' || typeof value === 'number' ? String(value) : fallback
 
 const toNumber = (value: unknown, fallback: number) => {
-    const number = Number(value)
-    return value !== undefined && Number.isFinite(number) ? number : fallback
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : fallback
+    }
+
+    if (typeof value === 'string' && value.trim() !== '') {
+        const number = Number(value)
+        return Number.isFinite(number) ? number : fallback
+    }
+
+    return fallback
 }
 
 const formatPrimaryFont = (font: string) => {
@@ -124,12 +134,9 @@ const drawText = (context: CanvasRenderingContext2D, values: TextValues, width: 
 export const createTextLayer = (canvas: HTMLCanvasElement, settings: TextSettings): TextLayer => {
     const context = canvas.getContext('2d')
     const attemptedFonts = new Set<string>()
+    const maximumDimension = Object.values(settings).some(isPattern) ? maximumAnimatedTextDimension : Infinity
     let current = defaults
-    let drawn = ''
-
-    const redraw = () => {
-        drawn = ''
-    }
+    let drawnKey = ''
 
     const ensureFont = (family: string, text?: string) => {
         const key = `${family}\0${text ?? ''}`
@@ -144,7 +151,7 @@ export const createTextLayer = (canvas: HTMLCanvasElement, settings: TextSetting
         if (!document.fonts.check(sample, text)) {
             document.fonts.load(sample, text).then((faces) => {
                 if (faces.length > 0) {
-                    redraw()
+                    drawnKey = ''
                 }
             }, () => {})
         }
@@ -176,12 +183,15 @@ export const createTextLayer = (canvas: HTMLCanvasElement, settings: TextSetting
                 wrap: toNumber(read(settings.wrap), current.wrap),
             }
 
-            const signature = JSON.stringify([current, width, height])
+            const scale = Math.min(1, maximumDimension / Math.max(width, height))
+            const drawWidth = Math.max(1, Math.round(width * scale))
+            const drawHeight = Math.max(1, Math.round(height * scale))
+            const key = [current.content, current.font, current.outline, current.wrap, drawWidth, drawHeight].join('\0')
 
-            if (context && signature !== drawn) {
-                drawn = signature
+            if (context && key !== drawnKey) {
+                drawnKey = key
                 loadFont(current.font)
-                drawText(context, current, width, height)
+                drawText(context, current, drawWidth, drawHeight)
                 markCanvasChanged(canvas)
             }
 

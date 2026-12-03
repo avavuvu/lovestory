@@ -1,4 +1,4 @@
-import { closeLoop, isImage, previous, type Image } from '@lovechild/core'
+import { closeLoop, isImage, previous, type Image } from '@lovestory/core'
 import { isPattern, silence, type Pattern } from '@strudel/core'
 
 export type ImageOrPattern = Image | Pattern

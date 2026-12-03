@@ -10,6 +10,6 @@ Most commonly, this function will be called by providing three numbers from 0 to
 
 It can also take a HTML color name.
 
-```lovechild
+```lovestory
 $: osc(3).screen(solid("<firebrick wheat>"))
 ```

@@ -1,5 +1,5 @@
-import { hasFreePrevious, isEmptyLoop, isImage, type Image } from '@lovechild/core'
-import { silence, type Pattern, type PatternTransform } from '@strudel/core'
+import { hasFreePrevious, isEmptyLoop, isImage, type Image } from '@lovestory/core'
+import { isPattern, silence, stack, type Pattern, type PatternTransform } from '@strudel/core'
 import { closeLoopIfImage, createNames, getImagesByName, getBlockName, isMuted, isName, isImageOrPattern, switchOff, type Named, type ImageOrPattern } from './names'
 import type { Prepared } from './prepare'
 import { reportWarning } from './warnings'
@@ -16,11 +16,10 @@ export interface PatternPreview {
 
 export interface Scene {
     onStage: ReadonlyArray<ImageOrPattern>
+    sound: Pattern
     imagesAndPatternsByName: ReadonlyMap<string, ImageOrPattern>
     imagePreviews: ReadonlyArray<ImagePreview>
     patternPreviews: ReadonlyArray<PatternPreview>
-    allTransforms: ReadonlyArray<PatternTransform>
-    eachTransforms: ReadonlyArray<PatternTransform>
 }
 
 interface Block extends Named {
@@ -55,10 +54,27 @@ const stageBlocks = (blocks: ReadonlyArray<Block>) => {
     const shown = new Map<string, ImageOrPattern>()
 
     for (const [index, block] of blocks.entries()) {
-        shown.set(block.name === anonymousName ? anonymousName + index : block.name, block.imageOrPattern)
+        const key = block.name === anonymousName ? `anonymous:${index}` : `named:${block.name}`
+        shown.set(key, block.imageOrPattern)
     }
 
     return Array.from(shown.values())
+}
+
+const buildSound = (onStage: ReadonlyArray<ImageOrPattern>, allTransforms: ReadonlyArray<PatternTransform>, eachTransforms: ReadonlyArray<PatternTransform>) => {
+    const sounds = onStage.filter(isPattern)
+    const transformed = eachTransforms.reduce<ReadonlyArray<Pattern>>(
+        (patterns, transform) => patterns.map((pattern) => {
+            const next = transform(pattern)
+            return isPattern(next) ? next : silence
+        }),
+        sounds,
+    )
+    const stacked = transformed.length > 0 ? stack(...transformed) : silence
+    return allTransforms.reduce<Pattern>((pattern, transform) => {
+        const next = transform(pattern)
+        return isPattern(next) ? next : silence
+    }, stacked)
 }
 
 export const createSceneBuilder = (prepared: Prepared, inputs: ReadonlyMap<string, ImageOrPattern>): SceneBuilder => {
@@ -118,6 +134,8 @@ export const createSceneBuilder = (prepared: Prepared, inputs: ReadonlyMap<strin
 
     const hush = () => {
         blocks.length = 0
+        imagePreviews.length = 0
+        patternPreviews.length = 0
         allTransforms.length = 0
         eachTransforms.length = 0
         return silence
@@ -127,14 +145,14 @@ export const createSceneBuilder = (prepared: Prepared, inputs: ReadonlyMap<strin
         const visible = blocks.filter((block) => !block.isOff)
         const checked = visible.length > 0 ? visible : [result].filter(isImageOrPattern).map((imageOrPattern) => ({ name: anonymousName, imageOrPattern: closeLoopIfImage(imageOrPattern) }))
         checkLoops([...checked, ...registry.bound], registry.defined)
+        const onStage = visible.length > 0 ? stageBlocks(visible) : checked.map((block) => block.imageOrPattern)
 
         return {
-            onStage: visible.length > 0 ? stageBlocks(visible) : checked.map((block) => block.imageOrPattern),
+            onStage,
+            sound: buildSound(onStage, allTransforms, eachTransforms),
             imagesAndPatternsByName: registry.defined,
             imagePreviews,
             patternPreviews,
-            allTransforms,
-            eachTransforms,
         }
     }
 

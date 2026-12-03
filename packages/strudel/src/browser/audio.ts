@@ -14,9 +14,13 @@ const loadSamples = () => {
 
     hasLoadedSamples = true
     registerSynthSounds()
-    samples('github:tidalcycles/dirt-samples')
-    samples(sampleHost + '/tidal-drum-machines.json', sampleHost + '/tidal-drum-machines/machines/')
-        .then(() => aliasBank(sampleHost + '/tidal-drum-machines-alias.json'))
+    Promise.all([
+        samples('github:tidalcycles/dirt-samples'),
+        samples(sampleHost + '/tidal-drum-machines.json', sampleHost + '/tidal-drum-machines/machines/')
+            .then(() => aliasBank(sampleHost + '/tidal-drum-machines-alias.json')),
+    ]).catch(() => {
+        hasLoadedSamples = false
+    })
 }
 
 const isSilentValue = (value: unknown) => {
@@ -35,56 +39,77 @@ export const createAudio = (errors: ErrorReporter, onBlockedSound?: () => void) 
     let isMuted = true
     let audioOffset = 0
     let muteOffset = 0
+    let transition: Promise<void> = Promise.resolve()
+
+    const enqueue = (run: () => Promise<void>) => {
+        const next = transition.then(run, run)
+        transition = next.catch(() => {})
+        return next
+    }
 
     const getTime = () => isMuted ? performance.now() / 1000 + muteOffset : context.currentTime + audioOffset
 
     const play = (hap: Hap, time: number, cps: number) => {
         const { onSchedule, dominantSchedule, locations } = hap.context
+        const outputTime = time - audioOffset
+
+        const attempt = (run: () => unknown) => {
+            Promise.resolve().then(run).catch((error) => errors.report(error, locations))
+        }
 
         if (!(onSchedule && dominantSchedule)) {
-            if (isMuted) {
-                if (!isSilentValue(hap.value)) {
-                    onBlockedSound?.()
-                }
-            } else {
-                webaudioOutput(hap, time - audioOffset, cps).catch((error) => errors.report(error, locations))
+            if (!isMuted) {
+                attempt(() => webaudioOutput(hap, outputTime, cps))
+            } else if (!isSilentValue(hap.value)) {
+                onBlockedSound?.()
             }
         }
 
         if (onSchedule) {
-            Promise.resolve(onSchedule(hap, time, cps)).catch((error) => errors.report(error, locations))
+            attempt(() => onSchedule(hap, time, cps))
         }
     }
 
-    const unmute = async () => {
+    const unmute = () => {
         shouldBeMuted = false
-        await context.resume()
 
-        audioReady ??= initAudio().catch((error: unknown) => {
-            audioReady = undefined
-            throw error
+        return enqueue(async () => {
+            if (shouldBeMuted) {
+                return
+            }
+
+            await context.resume()
+
+            audioReady ??= initAudio().catch((error: unknown) => {
+                audioReady = undefined
+                throw error
+            })
+
+            await audioReady
+
+            if (shouldBeMuted) {
+                await context.suspend()
+                return
+            }
+
+            if (isMuted) {
+                audioOffset = getTime() - context.currentTime
+                isMuted = false
+            }
         })
-
-        await audioReady
-
-        if (shouldBeMuted) {
-            await context.suspend()
-            return
-        }
-
-        audioOffset = getTime() - context.currentTime
-        isMuted = false
     }
 
-    const mute = async () => {
+    const mute = () => {
         shouldBeMuted = true
 
-        if (!isMuted) {
-            muteOffset = context.currentTime + audioOffset - performance.now() / 1000
-            isMuted = true
-        }
+        return enqueue(async () => {
+            if (!isMuted) {
+                muteOffset = context.currentTime + audioOffset - performance.now() / 1000
+                isMuted = true
+            }
 
-        await context.suspend()
+            await context.suspend()
+        })
     }
 
     loadSamples()

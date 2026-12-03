@@ -1,7 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import { RangeSet, type EditorState, type Range } from '@codemirror/state'
 import { Decoration, EditorView, GutterMarker, lineNumberMarkers, lineNumbers, WidgetType, type BlockInfo, type DecorationSet } from '@codemirror/view'
-import { getBlockName } from '@lovechild/strudel/editor'
+import { getBlockName } from '@lovestory/strudel/editor'
 import type { SyntaxNode } from '@lezer/common'
 import { createSyntaxField } from './syntax'
 
@@ -59,7 +59,17 @@ const isMutedLabel = (label: string) => label !== getBlockName(label)
 
 const mutedLine = Decoration.line({ class: 'cm-muted-block' })
 
-const getSiblings = (node: SyntaxNode | null): Array<SyntaxNode> => node === null ? [] : [node, ...getSiblings(node.nextSibling)]
+const getSiblings = (node: SyntaxNode | null): Array<SyntaxNode> => {
+    const siblings: Array<SyntaxNode> = []
+    let current = node
+
+    while (current !== null) {
+        siblings.push(current)
+        current = current.nextSibling
+    }
+
+    return siblings
+}
 
 const findLabels = (state: EditorState) => getSiblings(syntaxTree(state).topNode.firstChild)
     .map((statement) => statement.name === 'LabeledStatement' ? statement.getChild('Label') : null)

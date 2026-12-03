@@ -1,6 +1,6 @@
-import type { Medium } from '@lovechild/strudel/editor'
+import type { Medium } from '@lovestory/strudel/editor'
 
-export type Namespace = 'lovechild' | 'strudel'
+export type Namespace = 'lovestory' | 'strudel'
 
 export type Kind = Medium
 
@@ -71,20 +71,20 @@ export const pageCategories = [conceptCategory, typeCategory, categoryCategory]
 
 export const uncategorized = ['other', 'untagged', conceptCategory, categoryCategory]
 
-export const lovechildCategories = ['source', 'media', 'text', 'coordinate', 'color', 'combine', 'split', 'other']
+export const lovestoryCategories = ['source', 'media', 'text', 'coordinate', 'color', 'combine', 'split', 'other']
 
 export const neutralCategories = ['temporal', 'stepwise', 'combiners', 'functional', 'math', 'generators']
 
-const isLovechildCategory = (category: string) => pageCategories.includes(category) || lovechildCategories.includes(category)
+const isLovestoryCategory = (category: string) => pageCategories.includes(category) || lovestoryCategories.includes(category)
 
-export const getCategoryKey = (category: string) => `${isLovechildCategory(category) ? 'lovechild' : 'strudel'}:${category}`
+export const getCategoryKey = (category: string) => `${isLovestoryCategory(category) ? 'lovestory' : 'strudel'}:${category}`
 
 export const getKind = (category: string): Kind => {
     if (pageCategories.includes(category)) {
         return 'neutral'
     }
 
-    if (!isLovechildCategory(category)) {
+    if (!isLovestoryCategory(category)) {
         return neutralCategories.includes(category) ? 'neutral' : 'sound'
     }
 

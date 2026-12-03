@@ -14,7 +14,7 @@ osc().out()
 
 For Lovestory, everything placed after a dollar sign label will be output to a screen. This means that outputs can have any name, as long as it starts with `$`.
 
-```lovechild
+```lovestory
 $: osc().rotate(0.1)
 // both work the same
 $myOscillator: osc().rotate(0.1)
@@ -37,7 +37,7 @@ solid(1, 1, 1).layer(
 
 Here, `o0` is read by `src(o0)` on line 2 and line 3. Then, the changes are fed back into `o0` with `.out(o0)`. To do something similar with Lovestory, you can use the [[previous()]] function, which will read the last frame of the current block.
 
-```lovechild
+```lovestory
 $: solid(1, 1, 1).layer(previous()
   .chromaMove(previous().scale(1.01), 1)
   .layer(
@@ -52,7 +52,7 @@ This creates an issue, what if you wanted to zoom into the final output by 2×? 
 
 To do this, you can move the feedbacking area to its own labelled area.
 
-```lovechild
+```lovestory
 let $warp = solid(1, 1, 1).layer(previous($warp)
   .chromaMove(previous($warp).scale(1.01), 1)
   .layer(
@@ -74,7 +74,7 @@ To make values change in Hydra, you define them in an array. That functionality 
 osc([3, 4, 5].fast(0.5)).out()
 ```
 
-```lovechild
+```lovestory
 $: osc("3 4 5".fast(0.5))
 ```
 
@@ -82,7 +82,7 @@ $: osc("3 4 5".fast(0.5))
 ## No modulate
 There is no `modulate()` method, in fact, there is no `modulateRotate()`, `modulateScale()` or anything of the sort. To achieve the same things with Lovestory, you can just use the respective plain functions, [[move()]], [[rotate()]], and [[scale()]].
 
-```lovechild
+```lovestory
 $: osc(6.4).move(osc(1.6).mult(-0.1))
 ```
 
@@ -99,7 +99,7 @@ osc(40, 0.1, 1).out()
 
 The same effect is replicated with Lovestory by chaining methods.
 
-```lovechild
+```lovestory
 $: osc(6.4, saw.fast(1.3)).splitX(0.025)
 ```
 
@@ -112,7 +112,7 @@ osc(40, 0).colorama(() => Math.sin(time) * 0.1).out()
 
 With Lovestory, use the in-built [[sine]] signal instead. It is important to note that Hydra's sine wave goes from -1 to 1, whereas the default `sine` with Lovestory goes from 0 to 1. To replicate Hydra, use [[sine2]].
 
-```lovechild
+```lovestory
 $: osc(6.4).colorama(sine2.mul(0.1).slow(3.14))
 ```
 
@@ -125,7 +125,7 @@ osc(40).rotate(3.14 / 2).out()
 
 With Lovestory, angles are defined by turns, so a quarter rotation is equal to 1/4, or 0.25; a half rotation is 1/2, or 0.5; and so on.
 
-```lovechild
+```lovestory
 $: osc(6.4).rotate(0.25)
 ```
 
@@ -138,6 +138,6 @@ shape(4).out()
 
 To bring back Hydra's defaults, use the [[stretch()|.stretch()]] method.
 
-```lovechild
+```lovestory
 $: shape(4).stretch()
 ```

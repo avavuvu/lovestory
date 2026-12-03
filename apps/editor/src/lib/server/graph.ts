@@ -127,7 +127,7 @@ const layoutPath = join(process.cwd(), 'src', 'lib', 'server', 'graph-layout.jso
 
 const kindStrengths: ReadonlyArray<MentionKind> = ['prose', 'link', 'category']
 
-const routeItems: ReadonlyArray<Item> = [{ key: 'route:examples', label: 'examples', aliases: [], namespace: 'lovechild', kind: 'image', href: '/examples' }]
+const routeItems: ReadonlyArray<Item> = [{ key: 'route:examples', label: 'examples', aliases: [], namespace: 'lovestory', kind: 'image', href: '/examples' }]
 
 const listEdges = (): ReadonlyArray<Edge> => {
     const edges = new Map<string, Edge>()

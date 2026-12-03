@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
-import type { Location } from '@lovechild/strudel'
+import type { Location } from '@lovestory/strudel'
 
 export interface LineMessage {
     location: Location

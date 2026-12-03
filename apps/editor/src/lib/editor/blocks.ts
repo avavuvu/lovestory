@@ -1,6 +1,6 @@
 import { RangeSet, type EditorState, type Range } from '@codemirror/state'
 import { GutterMarker, gutterLineClass } from '@codemirror/view'
-import type { Medium } from '@lovechild/strudel/editor'
+import type { Medium } from '@lovestory/strudel/editor'
 import { readMediums } from './mediums'
 import { createSyntaxField } from './syntax'
 

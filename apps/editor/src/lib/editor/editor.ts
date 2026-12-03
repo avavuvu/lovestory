@@ -4,8 +4,8 @@ import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
 import { bracketMatching } from '@codemirror/language'
 import { EditorState, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state'
 import { crosshairCursor, Decoration, drawSelection, dropCursor, EditorView, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view'
-import type { EvaluationResult } from '@lovechild/strudel'
-import { getWidgetID, previewNames } from '@lovechild/strudel/editor'
+import type { EvaluationResult } from '@lovestory/strudel'
+import { getWidgetID, previewNames } from '@lovestory/strudel/editor'
 import { flash, flashField } from '@strudel/codemirror/flash.mjs'
 import { highlightExtension, highlightMiniLocations, updateMiniLocations } from '@strudel/codemirror/highlight.mjs'
 import { sliderPlugin, updateSliderWidgets } from '@strudel/codemirror/slider.mjs'
@@ -101,6 +101,29 @@ const remeasureOnResize = ViewPlugin.define((view) => {
     return { destroy: () => observer.disconnect() }
 })
 
+const getHighlightKey = (haps: ReadonlyArray<Hap>) => {
+    let key = ''
+
+    for (const hap of haps) {
+        const locations = hap.context?.locations
+
+        if (!locations || locations.length === 0 || hap.whole === undefined) {
+            continue
+        }
+
+        const value = hap.value
+        const style = typeof value === 'object' && value !== null
+            ? String(('markcss' in value ? value.markcss : undefined) ?? ('color' in value ? value.color : undefined) ?? '')
+            : ''
+
+        for (const location of locations) {
+            key += `${location.start}:${location.end}:${style};`
+        }
+    }
+
+    return key
+}
+
 export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => false, isReadOnly = false, collaboration }: EditorOptions): Editor => {
     const evaluate = (view: EditorView) => {
         if (shouldFormat()) {
@@ -112,6 +135,8 @@ export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => 
     }
 
     const patternPreviews = createPatternPreviews()
+    let hasMiniLocations = false
+    let lastHighlightKey = ''
 
     const placeWidget = (widget: Widget): PlacedWidget => {
         const id = getWidgetID(widget)
@@ -169,14 +194,26 @@ export const createEditor = ({ parent, onEvaluate, onStop, shouldFormat = () => 
                 setWidget(id, element)
             }
 
+            hasMiniLocations = miniLocations.length > 0
+            lastHighlightKey = ''
             patternPreviews.show(shownPatterns)
             updateMiniLocations(view, miniLocations)
             view.dispatch({ effects: setWidgets.of(widgets.filter((widget) => previewNames.includes(widget.type)).map(placeWidget)) })
             updateSliderWidgets(view, widgets)
         },
         highlight: (time, haps) => {
-            highlightMiniLocations(view, time, haps)
-            patternPreviews.setTime(time)
+            if (hasMiniLocations || lastHighlightKey !== '') {
+                const key = hasMiniLocations ? getHighlightKey(haps) : ''
+
+                if (key !== lastHighlightKey) {
+                    lastHighlightKey = key
+                    highlightMiniLocations(view, time, haps)
+                }
+            }
+
+            if (patternPreviews.source.patterns.size > 0) {
+                patternPreviews.setTime(time)
+            }
         },
         showWarnings: (messages) => view.dispatch({ effects: warningLines.setMessages.of(messages) }),
         showErrors: (messages) => view.dispatch({ effects: errorLines.setMessages.of(messages) }),

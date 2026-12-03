@@ -1,10 +1,10 @@
 {
-    "name": "@lovechild/webgl",
+    "name": "@lovestory/webgl",
     "private": true,
     "type": "module",
     "license": "AGPL-3.0-or-later",
     "exports": "./src/index.ts",
     "dependencies": {
-        "@lovechild/core": "workspace:*"
+        "@lovestory/core": "workspace:*"
     }
 }

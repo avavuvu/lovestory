@@ -1,5 +1,5 @@
 import { WidgetType } from '@codemirror/view'
-import type { PatternPreview } from '@lovechild/strudel'
+import type { PatternPreview } from '@lovestory/strudel'
 import type { Pattern } from '@strudel/core'
 import { mount, unmount } from 'svelte'
 import PatternTable from './PatternTable.svelte'

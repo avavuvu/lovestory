@@ -7,7 +7,7 @@ parameters:
 
 **`only()`** keeps the events of one sound and drops the rest. Use it to pick one voice out of a [[tracks|track]] made with `stack`.
 
-```lovechild
+```lovestory
 $drums: stack(
   s("bd*4"),
   s("sd*2"),

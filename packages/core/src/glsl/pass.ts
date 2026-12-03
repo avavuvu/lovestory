@@ -7,7 +7,7 @@ import { baseCoordinate, createShader } from './shader'
 
 type Scope = Feedback | undefined
 
-export type Component = string | Image
+export type Component = number | Image
 
 export type Declared = Component | ReadonlyArray<Component>
 
@@ -49,7 +49,7 @@ export const generatePass = (root: Operation, owner: Scope, target: Target, reso
     const cache = createCache()
 
     const emitComponent = (component: Component, coordinate: string, scope: Scope) => {
-        if (typeof component === 'string') {
+        if (typeof component === 'number') {
             return shader.useUniform(component)
         }
 
@@ -65,7 +65,7 @@ export const generatePass = (root: Operation, owner: Scope, target: Target, reso
             return emitComponent(declared, coordinate, scope)
         }
 
-        if (typeof declared === 'string') {
+        if (typeof declared === 'number') {
             const value = shader.useUniform(declared)
             return shape === 'rgba' ? `vec4(vec3(${value}), 1.0)` : `${vectorTypes[shape]}(${value})`
         }

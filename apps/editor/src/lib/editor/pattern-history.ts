@@ -104,7 +104,7 @@ const readText = (cell: Cell) => cell.map((part) => part.text).join('')
 
 const readPitch = (value: unknown) => isRecord(value) && typeof value.note === 'number' ? value.note : Infinity
 
-const sortMoment = (moment: Moment) => [...moment].sort((first, second) => readPitch(first) - readPitch(second))
+const sortMoment = (moment: Moment) => [...moment].sort((a, b) => readPitch(a) - readPitch(b))
 
 const describeMoment = (moment: Moment, key: string): Cell => {
     if (moment.length === 1 && moment[0] === rest) {
@@ -133,12 +133,15 @@ export const createPatternHistory = (): PatternHistory => {
     let current: unknown = rest
     let lastTime = -Infinity
     let lastPattern: Pattern | undefined
+    let cachedTable: Table | undefined
 
     const reset = () => {
         history.length = 0
         changingKeys.clear()
         widths.clear()
         knownKeys.length = 0
+        current = rest
+        cachedTable = undefined
     }
 
     const remember = (moment: Moment) => {
@@ -146,18 +149,18 @@ export const createPatternHistory = (): PatternHistory => {
         history.splice(0, Math.max(0, history.length - historyLength))
     }
 
-    const groupOnsets = (haps: ReadonlyArray<Hap>, from: number, to: number) => {
+    const groupOnsets = (haps: ReadonlyArray<Hap>, from: number, to: number, isInclusive: boolean) => {
         const moments = new Map<number, Array<unknown>>()
 
         for (const hap of haps) {
             const onset = hap.whole === undefined ? undefined : Number(hap.whole.begin)
 
-            if (onset !== undefined && onset >= from && onset < to) {
+            if (onset !== undefined && (isInclusive ? onset === to : onset >= from && onset < to)) {
                 moments.set(onset, [...(moments.get(onset) ?? []), hap.value])
             }
         }
 
-        return [...moments.entries()].sort(([first], [second]) => first - second).map(([_onset, values]) => sortMoment(values))
+        return [...moments.entries()].sort(([a], [b]) => a - b).map(([_onset, values]) => sortMoment(values))
     }
 
     const record = (pattern: Pattern, from: number, to: number) => {
@@ -168,23 +171,39 @@ export const createPatternHistory = (): PatternHistory => {
         if (pattern !== lastPattern) {
             history.length = 0
             lastPattern = pattern
+            cachedTable = undefined
         }
 
+        let didChange = cachedTable === undefined
         lastTime = to
         const queryFrom = Math.max(from, to - maximumQueryCycles)
         const active = pattern.queryArc(to, to)
+        const isSinglePoint = queryFrom === to
+        const onsets = groupOnsets(isSinglePoint ? active : pattern.queryArc(queryFrom, to), queryFrom, to, isSinglePoint)
 
-        for (const moment of groupOnsets(pattern.queryArc(queryFrom, to), queryFrom, to)) {
-            remember(moment)
+        if (onsets.length > 0) {
+            for (const moment of onsets) {
+                remember(moment)
+            }
+
+            didChange = true
         }
 
         const last = history[history.length - 1]
 
         if (active.length === 0 && last !== undefined && last[0] !== rest) {
             remember([rest])
+            didChange = true
         }
 
-        current = active.length > 0 ? active[0].value : rest
+        const nextCurrent = active.length > 0 ? active[0].value : rest
+
+        if (nextCurrent !== current) {
+            current = nextCurrent
+            didChange = true
+        }
+
+        return didChange
     }
 
     const readRows = (keys: ReadonlyArray<string>, fixed: Record<string, unknown> = {}) => {
@@ -260,9 +279,15 @@ export const createPatternHistory = (): PatternHistory => {
 
     return {
         update: (pattern, from, to) => {
-            record(pattern, from, to)
+            const didChange = record(pattern, from, to)
+
+            if (!didChange && cachedTable) {
+                return cachedTable
+            }
+
             const rows = describe()
-            return { ...rows, widths: measure(rows) }
+            cachedTable = { ...rows, widths: measure(rows) }
+            return cachedTable
         },
     }
 }

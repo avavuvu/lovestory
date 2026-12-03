@@ -2,6 +2,8 @@ export type MediaElement = HTMLVideoElement | HTMLImageElement | HTMLCanvasEleme
 
 export interface MediaTexture {
     textures: ReadonlyArray<WebGLTexture>
+    widths: Array<number>
+    heights: Array<number>
     index: number
     width: number
     height: number
@@ -108,6 +110,8 @@ export const createEmptyTexture = (gl: WebGL2RenderingContext) => {
 
 export const createMediaTexture = (gl: WebGL2RenderingContext): MediaTexture => ({
     textures: [createImageTexture(gl), createImageTexture(gl)],
+    widths: [0, 0],
+    heights: [0, 0],
     index: 0,
     width: 0,
     height: 0,
@@ -140,7 +144,13 @@ export const updateMediaTexture = (gl: WebGL2RenderingContext, media: MediaTextu
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
 
     try {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, element)
+        if (media.widths[index] === width && media.heights[index] === height) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, element)
+        } else {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, element)
+            media.widths[index] = width
+            media.heights[index] = height
+        }
     } finally {
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     }

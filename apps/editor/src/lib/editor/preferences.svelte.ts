@@ -4,7 +4,7 @@ import { readSavedSettings, saveSettings } from './storage'
 export const settingOptions = {
     theme: ['light', 'dark'],
     format: ['on', 'off'],
-    resolution: ['full', 'half'],
+    resolution: ['standard', 'half', 'native'],
     fps: ['off', 'on'],
     display: displays,
 } as const
@@ -15,9 +15,9 @@ export type Settings = { [Name in SettingName]: typeof settingOptions[Name][numb
 
 export const settingNames = Object.keys(settingOptions) as Array<SettingName>
 
-export const settings: Settings = $state({ theme: 'light', format: 'on', resolution: 'full', fps: 'off', display: 'code' })
+export const settings: Settings = $state({ theme: 'light', format: 'on', resolution: 'standard', fps: 'off', display: 'code' })
 
-export const resolutionScales: Record<Settings['resolution'], number> = { full: 1, half: 0.5 }
+export const getResolutionScale = (resolution: Settings['resolution']) => resolution === 'native' ? window.devicePixelRatio : resolution === 'half' ? 0.5 : 1
 
 const isOption = <Name extends SettingName>(name: Name, value: unknown): value is Settings[Name] => (settingOptions[name] as ReadonlyArray<unknown>).includes(value)
 

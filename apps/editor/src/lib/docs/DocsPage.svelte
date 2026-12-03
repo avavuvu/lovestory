@@ -6,7 +6,7 @@
 
     let { data }: { data: DocumentData & { markdown: Component | undefined } } = $props()
 
-    const isIndex = $derived(data.entry.namespace === 'lovechild' && data.entry.name === indexName)
+    const isIndex = $derived(data.entry.namespace === 'lovestory' && data.entry.name === indexName)
 </script>
 
 <Backdrop href={isIndex ? undefined : '/explore'} />

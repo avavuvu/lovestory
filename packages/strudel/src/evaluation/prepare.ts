@@ -34,10 +34,31 @@ const readOpening = (node: AnyNode): Opening | undefined => {
     return undefined
 }
 
-const findBreak = (code: string, tokens: ReadonlyArray<Token>, { after, type }: Opening) => {
-    const index = tokens.findIndex((token) => token.start >= after && token.type === type)
+const findFirstTokenAtOrAfter = (tokens: ReadonlyArray<Token>, position: number) => {
+    let low = 0
+    let high = tokens.length
 
-    if (index < 1) {
+    while (low < high) {
+        const middle = (low + high) >> 1
+
+        if (tokens[middle].start < position) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+
+    return low
+}
+
+const findBreak = (code: string, tokens: ReadonlyArray<Token>, { after, type }: Opening) => {
+    let index = findFirstTokenAtOrAfter(tokens, after)
+
+    while (index < tokens.length && tokens[index].type !== type) {
+        index += 1
+    }
+
+    if (index < 1 || index >= tokens.length) {
         return undefined
     }
 
@@ -69,7 +90,7 @@ const bindNames = (program: Program, edits: Edits) => {
 }
 
 const readNamedLabel = (node: AnyNode) => {
-    if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression' || node.callee.property.type !== 'Identifier' || node.callee.property.name !== 'track') {
+    if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression' || node.callee.computed || node.callee.property.type !== 'Identifier' || node.callee.property.name !== 'track') {
         return undefined
     }
 

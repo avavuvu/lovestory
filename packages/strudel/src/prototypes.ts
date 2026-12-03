@@ -1,4 +1,4 @@
-import { Image, imageMethodNames, TextImage, textStyleNames } from '@lovechild/core'
+import { Image, imageMethodNames, TextImage, textStyleNames } from '@lovestory/core'
 import { Pattern } from '@strudel/core'
 import { registerWidgetType } from '@strudel/transpiler'
 import { blockMethod, imagePreviewMethod, nameMethod, patternPreviewMethod } from './evaluation/evaluate'
@@ -17,7 +17,7 @@ const install = (prototype: object, methods: Record<string, Method>) => {
 
 let isInstalled = false
 
-/// Add Lovechild methods on to Strudel's prototypes.
+/// Add Lovestory methods on to Strudel's prototypes.
 export const installPrototypes = () => {
     if (isInstalled) {
         return
